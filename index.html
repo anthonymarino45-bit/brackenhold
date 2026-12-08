@@ -33293,6 +33293,7 @@ window.SCULPT = (() => {
   let OPT = { inv: false, sens: 1, rumble: true }; try { OPT = Object.assign(OPT, JSON.parse(ls('brackenhold-pad') || '{}')); } catch (_) {}
   const keep = () => ls('brackenhold-pad', JSON.stringify(OPT)); let which = ss('brackenhold-padn') || 'auto', live = -1;
 
+  const WIN = Math.random().toString(36).slice(2), claim = () => ls('brackenhold-padwin', WIN); claim(); addEventListener('focus', claim);
   // ---------- sending keys and mouse buttons ----------
   const KEY = c => c === 'Space' ? ' ' : /^(Key|Digit)/.test(c) ? c.replace(/^(Key|Digit)/, '').toLowerCase() : c === 'ShiftLeft' ? 'Shift' : c === 'Period' ? '.' : c;
   function key(type, code, rep, to) { const e = new KeyboardEvent(type, { code, key: KEY(code), bubbles: true, cancelable: true, repeat: !!rep }); e._remap = e._pad = true; (to || document.body).dispatchEvent(e); }
@@ -33382,7 +33383,8 @@ window.SCULPT = (() => {
     Ke.innerHTML = '<div class="v"></div>' + ROWS.map(r => `<div class="r">${[...r].map(c => `<button data-k="${c === "'" ? '&#39;' : c}">${u(c)}</button>`).join('')}</div>`).join('') + '<div class="r"><button data-k="up">⇧</button><button data-k="sp" style="flex:4">space</button><button data-k="del">⌫</button><button data-k="ok" style="flex:2">Done</button></div><div class="h"><span class="pb A">A</span> type &nbsp; <span class="pb X">X</span> delete &nbsp; <span class="pb Y">Y</span> space &nbsp; <span class="pb">☰</span> done &nbsp; <span class="pb B">B</span> cancel</div>'; Ke.firstChild.replaceChildren(...e.childNodes, '▏'); }
   function typeK(k) { const O = PD.osk, el = oskEl(); if (!O || !el) return; if (k === 'ok') return shutKeys(true); let v = el.value; if (k === 'up') O.up = !O.up; else { v = k === 'del' ? v.slice(0, -1) : v + (k === 'sp' ? ' ' : O.up ? k.toUpperCase() : k); if (el.maxLength > 0) v = v.slice(0, el.maxLength); el.value = v; const e = new Event('input', { bubbles: true }); el.dispatchEvent(e); } drawKeys(); at(cx, cy); }
   Ke.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) { e.stopPropagation(); typeK(b.dataset.k); } });
-  function shutKeys(ok) { const el = oskEl(); PD.osk = null; oskDone = el; Ke.classList.remove('on'); unhot(); if (!el) return; if (ok) { const e = new KeyboardEvent('keydown', { code: 'Enter', key: 'Enter', bubbles: true, cancelable: true }); e._pad = e._remap = true; el.dispatchEvent(e); } else if (el.id === 'coIn') { const e = new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true, cancelable: true }); e._pad = true; el.dispatchEvent(e); } if (el.isConnected && el.id !== 'coIn') el.blur(); if (isUI()) first(); }
+  function shutKeys(ok) { const el = oskEl(); PD.osk = null; oskDone = el; Ke.classList.remove('on'); unhot(); if (!el) return; if (ok && el.id === 'coCode') { COOP.typed = el.value; COOP.act('mpjoin'); }   // the title screen swallows key presses
+    else if (ok) { const e = new KeyboardEvent('keydown', { code: 'Enter', key: 'Enter', bubbles: true, cancelable: true }); e._pad = e._remap = true; el.dispatchEvent(e); } else if (el.id === 'coIn') { const e = new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true, cancelable: true }); e._pad = true; el.dispatchEvent(e); } if (el.isConnected && el.id !== 'coIn') el.blur(); if (isUI()) first(); }
 
   // ---------- the quick menu: everything that had its own key ----------
   const cls = () => window.CLASSX && CLASSX.K ? CLASSX.K.CS.cls : '';
@@ -33396,7 +33398,11 @@ window.SCULPT = (() => {
   PD.quick = quick;
 
   // ---------- rumble ----------
-  function pad() { if (PD.fake) return PD.fake; const L = navigator.getGamepads ? navigator.getGamepads() : []; if (which !== 'auto') return L[+which - 1] || null; if (live >= 0 && L[live] && L[live].connected) { for (const g of L) if (g && g.index !== live && g.mapping === 'standard' && g.buttons.some(b => b.pressed) && !L[live].buttons.some(b => b.pressed)) { live = g.index; break; } return L[live]; } for (const g of L) if (g && g.connected && (g.buttons.some(b => b.pressed) || g.axes.slice(0, 4).some(a => Math.abs(a) > 0.5))) { live = g.index; return g; } return null; }
+  const seenB = {};
+  function pad() { if (PD.fake) return PD.fake; const L = navigator.getGamepads ? navigator.getGamepads() : []; const real = [...L].filter(g => g && g.connected); if (which !== 'auto' && !L[+which - 1] && real.length === 1) return real[0]; if (which !== 'auto') return L[+which - 1] || null;
+    // a controller that slept and came back can leave a dead twin behind: whichever one a button was just pressed on wins
+    for (const g of real) { const n = g.buttons.reduce((v, b, i) => b.pressed ? v | 1 << i : v, 0), o = seenB[g.index] || 0; seenB[g.index] = n; if (live >= 0 && g.index !== live && n & ~o && (g.mapping === 'standard' || !L[live] || L[live].mapping !== 'standard')) live = g.index; }
+     if (live >= 0 && L[live] && L[live].connected) return L[live]; for (const g of L) if (g && g.connected && (g.buttons.some(b => b.pressed) || g.axes.slice(0, 4).some(a => Math.abs(a) > 0.5))) { live = g.index; return g; } return null; }
   function rumble(a, b, ms) { if (!OPT.rumble || !PD.on) return; PD.rumbles = (PD.rumbles || 0) + 1; try { const g = pad(), v = g && g.vibrationActuator; if (v) { const r = v.playEffect('dual-rumble', { duration: ms, strongMagnitude: a, weakMagnitude: b }); if (r && r.catch) r.catch(() => {}); } } catch (_) {} }
   { const _h = hurtPlayer; hurtPlayer = function () { const bl = PL.block, r = _h.apply(this, arguments); if (r) rumble(0.8, 0.5, 220); else if (r === false && bl) rumble(0.25, 0.5, 120); return r; }; }
   { const _d = damageEnemy; damageEnemy = function (e, A, p) { const r = _d(e, A, p); if (PD.on && A && !A.npc && !A.dot && !(window.COOP && COOP.applying)) rumble(A.def && A.def.heavy ? 0.5 : 0.18, 0.3, A.def && A.def.heavy ? 130 : 70); return r; }; }
@@ -33411,7 +33417,7 @@ window.SCULPT = (() => {
   let badT = 0;
   function tick(dt) {
     const g = pad(); if (!g || !g.buttons) { if (PD.on) { setOn(false); } return; }
-    if (which === 'auto' && !PD.fake && !document.hasFocus()) { if (PD.on) letGo(); for (let i = 0; i < 17; i++) was[i] = !!(g.buttons[i] && g.buttons[i].pressed); return; }
+    if (which === 'auto' && !PD.fake && !document.hasFocus() && (document.hidden || ls('brackenhold-padwin') !== WIN)) { if (PD.on) letGo(); for (let i = 0; i < 17; i++) was[i] = !!(g.buttons[i] && g.buttons[i].pressed); return; }
     const dn = i => { const b = g.buttons[i]; return !!b && (i === B.LT || i === B.RT ? b.value > 0.35 || b.pressed && b.value > 0.2 : b.pressed); };
     const now = []; for (let i = 0; i < 17; i++) now[i] = dn(i);
     const hit = i => now[i] && !was[i], end = () => { for (let i = 0; i < 17; i++) was[i] = now[i]; };
@@ -33427,7 +33433,7 @@ window.SCULPT = (() => {
   function uiTick(dt, g, now, hit, lm) {
     cur.style.display = 'block';
     const ae = document.activeElement; if (!PD.osk && isText(ae) && ae.id === 'coIn' && coChat() && ae !== oskDone) openKeys(ae); if (!coChat() && oskDone && oskDone.id === 'coIn') oskDone = null;
-    if (lm > 0) { const sp = 260 + 900 * lm * lm; at(cx + LX * sp * dt, cy + LY * sp * dt); moved = performance.now(); } else if (hot && !hot.isConnected) { const was0 = hot.dataset.id, lab = hot.textContent; at(cx, cy); if (hot && hot.dataset.id === 'mpleave' && (was0 !== 'mpleave' || hot.textContent !== lab)) { const t = targets().find(t => t.el.classList.contains('mmB') && t.el.dataset.id !== 'mpleave'); if (t) at(t.x, t.y); } }   // joining must not leave the pointer on Leave
+    if (lm > 0) { const sp = 260 + 900 * lm * lm; at(cx + LX * sp * dt, cy + LY * sp * dt); moved = performance.now(); } else if (hot && !hot.isConnected) { const was0 = hot.dataset.id, lab = hot.textContent; at(cx, cy); if (hot && hot.dataset.id === 'mpleave' && (was0 !== 'mpleave' || hot.textContent !== lab)) { const t = targets().find(t => t.el.classList.contains('mmB') && t.el.dataset.id !== 'mpleave'); if (t) at(t.x, t.y); } else if (!hot && window.MENUS && MENUS.on) first(); }   // joining must not leave the pointer on Leave
     if (!hot && typeof DLG !== 'undefined' && DLG.open && performance.now() - moved > 600 && !PD.osk) { const o = targets().find(t => t.el.classList.contains('op')); if (o) at(o.x, o.y); }
     if (Math.abs(RY) > 0.1) scroll(RY * 900 * dt);
     // D-pad, repeating while held
