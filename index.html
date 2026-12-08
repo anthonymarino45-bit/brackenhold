@@ -962,7 +962,7 @@ function begin(kind) {
 }
 function updatePlayer(dt, time) {
   const f = new V3(-Math.sin(cam.yaw), 0, -Math.cos(cam.yaw)), r = new V3(-f.z, 0, f.x);
-  const ix = (K.KeyD ? 1 : 0) - (K.KeyA ? 1 : 0), iz = (K.KeyW ? 1 : 0) - (K.KeyS ? 1 : 0);
+  const PV = window.PADV && (K.KeyW || K.KeyA || K.KeyS || K.KeyD) ? window.PADV : null, ix = PV ? PV.x : (K.KeyD ? 1 : 0) - (K.KeyA ? 1 : 0), iz = PV ? PV.z : (K.KeyW ? 1 : 0) - (K.KeyS ? 1 : 0);   // a thumbstick points anywhere, not just eight ways
   const want = new V3().addScaledVector(f, iz).addScaledVector(r, ix); const has = want.lengthSq() > 0; if (has) want.normalize();
   const A = PL.attack, run = K.ShiftLeft || K.ShiftRight;
   want.multiplyScalar(has ? (A ? 0.5 : PL.block ? 1.1 : PL.crouch ? 1.15 : run ? 4.2 : 1.9) : 0);
@@ -10991,7 +10991,7 @@ $('inv').addEventListener('contextmenu', e => e.preventDefault());
 
   // ---------- EXP, levels, skills, titles ----------
   function gainXP(n, quiet) {
-    n = Math.round(n); if (n <= 0) return; PROG.xp += n; xpGain = n; xpFlash = 1.4;
+    n = Math.round(n); if (n <= 0) return; if (window.COOP && COOP.xp) n = COOP.xp(n); PROG.xp += n; xpGain = n; xpFlash = 1.4;
     while (PROG.xp >= need(PROG.lv)) { PROG.xp -= need(PROG.lv); PROG.lv++; PROG.pts += 5; levelFX(); sys(`Level up! You have reached <b>Level ${PROG.lv}</b>.`, 'You gained 5 stat points (K) and a talent point (P).', 'gold'); chime(); }
     refresh(); if (PROG.lv > 1 && PL.hp < PL.maxHp && quiet === 'lvl') PL.hp = PL.maxHp;
   }
@@ -27913,6 +27913,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     (window.PROGX && PROGX.UI && (PROGX.UI.stat || PROGX.UI.work)) || (window.GUILDX && GUILDX.D && GUILDX.D.open) || (window.BARBER && BARBER.sc && BARBER.sc.ph) || (window.DBOOK && DBOOK.open);
   const uiOpen = () => pagesOpen() || (typeof INV !== 'undefined' && INV.open) || DLG.open || MAPUI.open || ($m('pwS') && $m('pwS').classList.contains('open')) || ($m('pwW') && $m('pwW').classList.contains('open')) || (window.CLASSX && CLASSX.menu) || (window.NBOOK && NBOOK.open) || (window.GREATX && GREATX.open) || (window.GRIM && GRIM.open) || (window.MYHOUSE && MYHOUSE.open) || (window.COOKING && COOKING.open);
 
+  MM.uiOpen = () => !!uiOpen();   // for the controller
   function open(mode) {
     MM.on = true; MM.mode = mode; MM.page = 'main'; MM.sel = 0; MM.arm = null; MM.note = '';
     for (const k in K) K[k] = false; PL.block = false; if (mode === 'pause') window.__freeze = true;
@@ -30441,6 +30442,8 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
 // * Foes are shared. The lowest-numbered player within 70 paces of a foe owns it and tells the rest where it is, its health and
 //   its blows. Blows you land are told to everyone; whoever is near a kill is rewarded. Each game decides only what hurts its own hero.
 // * The host sets the hour, the weather and any raids. The game never pauses while friends are in it.
+// * Friends in the same game can form a party (invite, or ask to join). Members near a kill all earn its full experience; whatever
+//   else a member earns, anywhere, the others earn half of.
 // Handle: window.COOP { on, guest, me, code, players, host(), join(code), leave(), goTo(id) }
 (function () {
   const PROTO = 1, MAX = 4, PRE = 'brackenhold-coop-', PUB = 'https://anthonymarino45-bit.github.io/brackenhold/', NEAR = 70;
@@ -30472,7 +30475,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
   function send(m, to) { if (!CO.on) return; m.from = CO.me; if (to !== undefined) m.to = to;
     if (CO.guest) put(up, m); else if (to !== undefined) put(conns[to], m); else for (const i in conns) put(conns[i], m); }
   const clogged = () => CO.guest ? jammed(up) : Object.values(conns).some(jammed);
-  const FROM_GUEST = new Set(['s', 'f', 'rig', 'rx', 'e', 'hit', 'chat', 'heal']);
+  const FROM_GUEST = new Set(['s', 'f', 'rig', 'rx', 'e', 'hit', 'chat', 'heal', 'pi', 'pj', 'xp']);
   const newCode = () => { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', r = crypto.getRandomValues(new Uint8Array(5)); return [...r].map(x => A[x % A.length]).join(''); };
   const ERR = { 'peer-unavailable': 'No game with that code is open. Ask your friend to check it.', network: 'Could not reach the matchmaker. Check your internet.', 'server-error': 'The matchmaker is not answering. Try again in a minute.', 'socket-error': 'Could not reach the matchmaker.', 'browser-incompatible': 'This browser cannot play together.', webrtc: 'The connection failed.' };
 
@@ -30526,7 +30529,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     me.on('error', e => { if (ok) return; fail(ERR[e.type] || 'Could not join.'); });
   }
   function stopPeer() { const p = peer; peer = null; up = null; conns = {}; if (p) try { p.destroy(); } catch (_) {} }
-  function drop() { CO.on = false; stopPeer(); clearPlayers(); endWorld(); CO.guest = false; CO.me = 0; CO.code = ''; CO.status = ''; arrive = false; if (worker) { worker.terminate(); worker = null; } for (const r in RIG) delete RIG[r]; }
+  function drop() { CO.on = false; stopPeer(); clearPlayers(); endWorld(); CO.guest = false; CO.me = 0; CO.code = ''; CO.status = ''; arrive = false; CO.pg = ''; CO.ask = null; askCard(); if (worker) { worker.terminate(); worker = null; } for (const r in RIG) delete RIG[r]; }
   CO.leave = function (quiet) { CO.retry = false; drop(); CO.note = ''; if (!quiet) tell('You left the co-op game.'); refresh(); };
   addEventListener('pagehide', () => { if (peer) try { peer.destroy(); } catch (_) {} });
   // a steady clock that keeps beating when the tab is in the background, so a host who looks away does not freeze everyone
@@ -30544,12 +30547,13 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
   #coIn{display:none;pointer-events:auto;box-sizing:border-box;width:100%;margin-top:4px;background:rgba(0,0,0,.85);border:1px solid #8a6a32;border-radius:4px;color:#fff;font:13px Georgia,serif;padding:5px 8px;outline:none}
   #mm .coCode{font-size:38px;letter-spacing:.3em;color:#fff1cc;margin:4px 0 2px;user-select:text}#mm .coLink{font-size:12px;color:#cdbb95;overflow-wrap:anywhere;user-select:text;margin-bottom:10px}
   #mm .coF{display:block;box-sizing:border-box;width:100%;background:rgba(0,0,0,.5);border:1px solid #6b5230;border-radius:4px;color:#fff1cc;font:17px Georgia,serif;padding:9px 12px;margin:3px 0 10px;outline:none;user-select:text}#mm .coF:focus{border-color:#e0b25c}
+  #coAsk{display:none;position:fixed;left:50%;top:120px;transform:translateX(-50%);z-index:30;background:rgba(16,11,7,.92);border:1px solid #8a6a32;border-radius:6px;padding:10px 18px;color:#efe3c8;font:16px Georgia,serif;text-align:center;box-shadow:0 4px 24px #000}#coAsk small{display:block;color:#bfae8a;font-size:12px;margin:2px 0 6px}#coAsk kbd{border:1px solid #8a6a32;border-radius:3px;padding:0 5px;font:12px Georgia,serif}#coAsk .pd{display:none}body.padOn #coAsk .pd{display:block}body.padOn #coAsk .kb{display:none}
   #mm .coL{font-size:13px;color:#b9a27a}</style>`);
   document.body.insertAdjacentHTML('beforeend', '<div id="coHud"></div><div id="coChat"><div id="coLog"></div><input id="coIn" maxlength="160" placeholder="Say something to your friends"></div>');
   function addPlayer(id, name) {
     id = +id; if (P[id] || !(id >= 0 && id < MAX)) return;
     const el = document.createElement('div'); el.className = 'coTag'; el.style.color = COL[id]; el.innerHTML = '<span></span><i><b></b></i>'; document.body.appendChild(el);
-    const p = P[id] = { id, name: str(name, 18) || 'Friend', area: '', tp: new V3(), pos: new V3(), yaw: 0, hp: 100, maxHp: 100, lv: 1, dead: false, rigs: {}, el, seen: now(), known: false }; el.firstChild.textContent = p.name;
+    const p = P[id] = { id, name: str(name, 18) || 'Friend', area: '', tp: new V3(), pos: new V3(), yaw: 0, hp: 100, maxHp: 100, lv: 1, dead: false, rigs: {}, el, seen: now(), known: false, pg: '' }; el.firstChild.textContent = p.name;
     const a = p.ally = { coop: true, pos: p.pos, rad: 0.4, g: new THREE.Group(), gold: 0, hurt() {} };   // each game hurts only its own hero
     // healing a friend (a cleric's spell) is sent to them
     Object.defineProperty(a, 'hp', { get: () => p.hp, set: v => { if (v > p.hp + 0.5 && CO.on) send({ t: 'heal', n: Math.min(200, Math.round(v - p.hp)) }, p.id); p.hp = Math.min(v, p.maxHp); } });
@@ -30697,14 +30701,44 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     }; }
   // a blow I (or my own servants and party) land is told to everyone; each game takes it off its own copy of the foe
   { const _de = damageEnemy; damageEnemy = function (e, A, p) {
-      if (!CO.on || CO.applying || !e || !e.nid || e.dead) return _de(e, A, p); const by = A && A.npc, mine = !by || by.isMinion || (by.party && !by.coop), h0 = e.hp, r = _de(e, A, p), d = h0 - e.hp;
+      if (!CO.on || CO.applying || !e || !e.nid || e.dead) return _de(e, A, p); const by = A && A.npc, mine = !by || by.isMinion || (by.party && !by.coop), h0 = e.hp, k0 = killE; killE = e; let r; try { r = _de(e, A, p); } finally { killE = k0; } const d = h0 - e.hp;
       if (mine && d > 0) { e._coHit = now(); send({ t: 'hit', id: e.nid, d: Math.round(d), h: A && A.def && A.def.heavy ? 1 : 0, k: e.dead ? 1 : 0 }); } return r; }; }
   function gotHit(p, m) {
     const e = byId.get(m.id); if (!e || e.dead || !sigOk) return; const d = clamp(Math.round(num(m.d)), 1, 9999), k = m.k ? Math.max(d, e.hp) : d, at = e.g.position.clone(); at.y += (e.h || 1.6) * 0.7; e._coHit = now();
     if (!p.ally.party) { e.hp -= k; if (e.hp <= 0) gone(e, true); return; }
-    const R0 = Math.random; CO.applying = true; Math.random = () => 0.5;   // no second roll for a critical blow: the friend's game already rolled it
-    try { damageEnemy(e, { npc: p.ally, dmgFixed: k, def: { heavy: !!m.h, dmg: [k, k] } }, at); } catch (err) { CO.err = err; } finally { Math.random = R0; CO.applying = false; }
+    const R0 = Math.random; CO.applying = true; killE = e; killP = p; Math.random = () => 0.5;   // no second roll for a critical blow: the friend's game already rolled it
+    try { damageEnemy(e, { npc: p.ally, dmgFixed: k, def: { heavy: !!m.h, dmg: [k, k] } }, at); } catch (err) { CO.err = err; } finally { Math.random = R0; CO.applying = false; killE = killP = null; }
   }
+
+  // ================= PARTIES: shared experience =================
+  const isMate = p => !!CO.pg && p.pg === CO.pg;
+  CO.mates = () => others().filter(isMate);
+  function setParty(g) { CO.pg = g; CO.ask = null; askCard(); for (const p of others()) if (isMate(p)) tell(`You are in a party with ${p.name}. You share experience.`); refresh(); }
+  const needParty = () => { if (!CO.pg) { CO.pg = Math.random().toString(36).slice(2, 10); } return CO.pg; };
+  CO.invite = id => { const p = P[id]; if (!p) return; const join = !CO.mates().length && p.pg && others().some(q => q !== p && q.pg === p.pg); p.asked = now();
+    if (join) send({ t: 'pi', q: 1 }, p.id); else send({ t: 'pi', g: needParty() }, p.id); p.invited = join ? 'ask' : 'inv'; tell(join ? `You ask to join ${p.name}'s party.` : `You invite ${p.name} to your party.`); refresh(); };
+  CO.leaveParty = () => { if (!CO.pg) return; CO.pg = ''; for (const p of others()) p.asked = 0; tell('You have left the party.'); refresh(); };
+  function gotAsk(p, m) {
+    if (isMate(p)) return; const g = m.q ? '' : str(m.g, 12); if (!m.q && !g) return;
+    if (g && p.asked && now() - p.asked < 180) { if (CO.me > p.id) { p.asked = 0; setParty(g); } else send({ t: 'pj', g: needParty() }, p.id); return; }   // we each asked the other: that is a yes
+    CO.ask = { id: p.id, g, t: now() }; askCard(); try { sfxNote(); } catch (_) {} refresh(); }
+  CO.answer = yes => { const a = CO.ask; if (!a) return; CO.ask = null; askCard(); const p = P[a.id]; if (p && yes) { if (a.g) setParty(a.g); else send({ t: 'pj', g: needParty() }, p.id); } refresh(); };
+  document.body.insertAdjacentHTML('beforeend', '<div id="coAsk"></div>');
+  function askCard() { const el = $('coAsk'); if (!el) return; const a = CO.ask, p = a && P[a.id]; el.style.display = p ? 'block' : 'none'; if (p) el.innerHTML = `<b style="color:${COL[p.id]}">${esc(p.name)}</b> ${a.g ? 'invites you to their party' : 'asks to join your party'}.<small>You will share experience.</small><div class="kb"><kbd>U</kbd> ${a.g ? 'join' : 'let them in'} &nbsp; <kbd>Backspace</kbd> no thanks</div><div class="pd"><kbd>D-pad up</kbd> ${a.g ? 'join' : 'let them in'} &nbsp; <kbd>D-pad down</kbd> no thanks</div>`; }
+  addEventListener('keydown', e => { if (!CO.ask || e.repeat || CHAT.on || !started() || DLG.open || (e.code !== 'KeyU' && e.code !== 'Backspace') || /^(INPUT|TEXTAREA)$/.test(e.target && e.target.tagName || '')) return; e.stopImmediatePropagation(); e.preventDefault(); CO.answer(e.code === 'KeyU'); }, true);
+  // everything the hero earns passes through here on its way in
+  let killE = null, killP = null, owe = 0, oweK = [], oweT = 0;
+  CO.xp = function (n) {
+    if (!CO.on || CO.sharing) return n;
+    if (CO.applying) { if (killE) killE._coXP = now(); return killP && isMate(killP) ? Math.round(n / 0.6) : n; }   // a friend's kill beside you: 6 tenths, all of it in a party
+    if (!CO.mates().length) return n;
+    if (killE && killE.nid) { killE._coXP = now(); const k = oweK.find(x => x[0] === killE.nid); if (k) k[1] += n; else oweK.push([killE.nid, n]); } else owe += n;
+    return n; };
+  function partyTick(t) { if (CO.ask && (t - CO.ask.t > 60 || !P[CO.ask.id])) { CO.ask = null; askCard(); refresh(); }
+    if ((!owe && !oweK.length) || t - oweT < 1) return; oweT = t; const M = CO.mates(), m = { t: 'xp', n: Math.round(owe), k: oweK.slice(0, 30) }; owe = 0; oweK = []; for (const p of M) send({ ...m }, p.id); }
+  function gotXP(p, m) { if (!isMate(p)) return; let n = num(m.n) * 0.5; const near = p.ally.party;
+    for (const r of Array.isArray(m.k) ? m.k.slice(0, 30) : []) { if (!Array.isArray(r)) continue; const e = byId.get(r[0]); if (e && now() - (e._coXP || -1e9) < 8) continue; n += num(r[1]) * (near ? 1 : 0.5); }   // already paid for that kill
+    n = clamp(Math.round(n), 0, 3000); if (!n) return; CO.sharing = true; try { PROGX.gainXP(n); } finally { CO.sharing = false; } CO.shared = (CO.shared || 0) + n; if (n >= 10) tell(`+${n} experience, shared by ${p.name}.`); }
   // foes the host's world throws up later (raids, ambushes): the guests raise the same kind
   function hostSpawns() { const L = [], live = new Set(); for (const k in ENEMIES) for (const e of ENEMIES[k]) { if (e.nid && !e._dyn) continue; if (!e.kind || !ZN.KINDS[e.kind]) continue; if (!e.nid) { e.nid = 'h' + dyn++; e._dyn = true; byId.set(e.nid, e); } live.add(e.nid); if (L.length < 40) L.push([e.nid, e.kind, e.rz ? 1 : 0, +e.g.position.x.toFixed(1), +e.g.position.z.toFixed(1), k, e.dead ? 1 : 0, str(e.name, 40)]); }
     for (const [id, e] of [...byId]) if (e._dyn && !live.has(id)) byId.delete(id); send({ t: 'sp', L }); }
@@ -30721,8 +30755,9 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     const t = now(); beat++; if (!AREA) return;
     if (!CO.guest) for (const p of others()) if (t - p.seen > 20 && conns[p.id]) { const c = conns[p.id]; dropGuest(p.id, ' lost the connection.'); try { c.close(); } catch (_) {} }
     if (CO.guest && P[0] && t - P[0].seen > 20 && up) { P[0].seen = t; try { up.close(); } catch (_) {} return; }
-    if (beat % 2 === 0) { send({ t: 's', a: AREA.name, x: +PL.pos.x.toFixed(2), z: +PL.pos.z.toFixed(2), y: +PL.yaw.toFixed(2), h: Math.ceil(PL.hp), m: PL.maxHp, d: PL.dead || !started() ? 1 : 0, l: PROGX.PROG.lv || 1, n: myName() }); if (others().length) foeTick(t); }
+    if (beat % 2 === 0) { send({ t: 's', a: AREA.name, x: +PL.pos.x.toFixed(2), z: +PL.pos.z.toFixed(2), y: +PL.yaw.toFixed(2), h: Math.ceil(PL.hp), m: PL.maxHp, d: PL.dead || !started() ? 1 : 0, l: PROGX.PROG.lv || 1, n: myName(), g: CO.pg }); if (others().length) foeTick(t); }
     if (others().length) rigTick(t);
+    partyTick(t);
     if (!CO.guest && beat % 30 === 0) { send({ t: 'w', c: window.MINDS && MINDS.C ? MINDS.C.t : null, x: window.WEATHER ? WEATHER.kind : null, v: window.WAR ? WAR.net() : null }); hostSpawns(); }
     if (beat % 8 === 0) hud();
     if (arrive && CO.guest && P[0] && P[0].known && started() && !travelling) { arrive = false; CO.goTo(0); }
@@ -30734,12 +30769,15 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     if (CO.guest && m.t === 'w') { const C = window.MINDS && MINDS.C; if (C && Number.isFinite(m.c) && Math.abs(C.t - m.c) > 3) C.t = clamp(m.c, 0, 1439); if (window.WAR) WAR.got(m.v); if (window.WEATHER && m.x) { if (WEATHER.kind !== m.x) WEATHER.set(m.x); WEATHER.next = now() + 600; } return; }
     if (CO.guest && m.t === 'sp') return gotSpawns(m);
     const p = P[m.from]; if (!p) return;
-    if (m.t === 's') { p.area = str(m.a, 24); p.tp.set(num(m.x), 0, num(m.z)); p.yaw = num(m.y); p.maxHp = Math.max(1, num(m.m, 100)); p.hp = num(m.h, 100); p.dead = !!m.d; p.lv = num(m.l, 1); const n = str(m.n, 18); if (n && n !== p.name) { p.name = n; p.el.firstChild.textContent = n; } if (!p.known) { p.known = true; p.pos.copy(p.tp); } }
+    if (m.t === 's') { p.area = str(m.a, 24); p.tp.set(num(m.x), 0, num(m.z)); p.yaw = num(m.y); p.maxHp = Math.max(1, num(m.m, 100)); p.hp = num(m.h, 100); p.dead = !!m.d; p.lv = num(m.l, 1); { const g = str(m.g, 12); if (g !== p.pg) { const was = isMate(p); p.pg = g; const is = isMate(p); if (is) p.asked = 0; if (was !== is) tell(is ? `${p.name} is in your party. You share experience.` : `${p.name} has left your party.`); refresh(); } } const n = str(m.n, 18); if (n && n !== p.name) { p.name = n; p.el.firstChild.textContent = n; } if (!p.known) { p.known = true; p.pos.copy(p.tp); } }
     else if (m.t === 'f') gotFrame(p, m);
     else if (m.t === 'rig') gotRig(p, m).catch(e => { CO.err = e; console.error('coop model', e); });
     else if (m.t === 'rx') dropRig(p, str(m.r, 12));
     else if (m.t === 'e') gotFoes(p, m);
     else if (m.t === 'hit') gotHit(p, m);
+    else if (m.t === 'pi') gotAsk(p, m);
+    else if (m.t === 'pj') { if (now() - (p.asked || -1e9) < 180) { p.asked = 0; setParty(str(m.g, 12)); } }
+    else if (m.t === 'xp') gotXP(p, m);
     else if (m.t === 'heal') { if (!PL.dead) { healPlayer(clamp(num(m.n), 0, 200)); tell(p.name + ' heals you.'); } }
     else if (m.t === 'chat') say(p.name, str(m.x, 160), COL[p.id]);
   }
@@ -30758,7 +30796,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
   // ---------- party list, chat, map ----------
   function hud() { const el = $('coHud'), L = others().filter(p => p.known); el.style.display = L.length && !(MM && MM.on) ? 'block' : 'none'; if (!L.length) return;
     let y = 60; for (const id of ['title', 'tracker']) { const q = $(id); if (q && q.offsetHeight) y = Math.max(y, q.getBoundingClientRect().bottom); } el.style.top = Math.min(innerHeight * 0.5, y + 10) + 'px';
-    el.innerHTML = L.map(p => `<div class="p" style="border-color:${COL[p.id]}"><small>${p.dead ? 'away' : inArea(p) ? Math.round(Math.hypot(p.pos.x - PL.pos.x, p.pos.z - PL.pos.z)) + ' paces' : 'elsewhere'}</small>${esc(p.name)} · ${Math.round(p.lv)}<i><b style="width:${clamp(p.hp / p.maxHp * 100, 0, 100)}%"></b></i></div>`).join(''); }
+    el.innerHTML = L.map(p => `<div class="p" style="border-color:${COL[p.id]}"><small>${p.dead ? 'away' : inArea(p) ? Math.round(Math.hypot(p.pos.x - PL.pos.x, p.pos.z - PL.pos.z)) + ' paces' : 'elsewhere'}</small>${isMate(p) ? '<b style="color:#ffd98a">♦</b> ' : ''}${esc(p.name)} · ${Math.round(p.lv)}<i><b style="width:${clamp(p.hp / p.maxHp * 100, 0, 100)}%"></b></i></div>`).join(''); }
   const inp = $('coIn');
   function say(who, x, col) { if (!x) return; const l = document.createElement('div'); l.className = 'l'; const b = document.createElement('b'); b.textContent = who + ': '; b.style.color = col; l.append(b, x); const log = $('coLog'); log.append(l); while (log.children.length > 6) log.firstChild.remove(); setTimeout(() => { l.style.opacity = 0; setTimeout(() => l.remove(), 1000); }, 14000); }
   function chat(on) { CHAT.on = on; inp.style.display = on ? 'block' : 'none'; if (on) { for (const k in K) K[k] = false; inp.value = ''; setTimeout(() => inp.focus(), 0); } else inp.blur(); }
@@ -30776,6 +30814,9 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     else if (CO.on) {
       h += CO.guest ? `<div class="coL">You are in game ${esc(CO.code)}</div>` : `<div class="coL">Send friends this link, or the code</div><div class="coCode">${esc(CO.code)}</div><div class="coLink">${esc(CO.link())}</div>` + btn('mpcopy', CO.copied ? 'Link copied' : 'Copy link');
       for (const p of others()) h += btn('mpgo:' + p.id, 'Go to ' + esc(p.name), 'level ' + Math.round(p.lv));
+      if (CO.ask && P[CO.ask.id]) h += `<div class="mmNote">${esc(P[CO.ask.id].name)} ${CO.ask.g ? 'invites you to their party' : 'asks to join your party'}.</div>` + btn('mpyes', CO.ask.g ? 'Join the party' : 'Let them in') + btn('mpno', 'No thanks');
+      for (const p of others()) if (!isMate(p)) { const join = !CO.mates().length && p.pg && others().some(q => q !== p && q.pg === p.pg); h += btn('mpinv:' + p.id, (join ? 'Ask to join ' + esc(p.name) + "'s party" : 'Invite ' + esc(p.name) + ' to your party'), p.asked && now() - p.asked < 60 ? 'asked, waiting for an answer' : 'share experience'); }
+      if (CO.mates().length) h += btn('mpquit', 'Leave the party', 'with ' + CO.mates().map(p => esc(p.name)).join(', '));
       if (!others().length) h += '<div class="mmNote">Waiting for friends to join.</div>';
       h += btn('mpleave', CO.guest ? 'Leave the game' : 'Stop hosting');
     } else h += `<label class="coL">Your name<input class="coF" id="coName" maxlength="18" autocomplete="off" value="${esc(myName())}"></label>` + btn('mphost', 'Host a game', 'up to ' + (MAX - 1) + ' friends join you') + `<label class="coL" style="margin-top:14px">Or paste a friend's code or link<input class="coF" id="coCode" maxlength="200" autocomplete="off" spellcheck="false" value="${esc(CO.typed)}" placeholder="ABCDE"></label>` + btn('mpjoin', 'Join');
@@ -30786,6 +30827,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
   CO.act = function (k, a) {
     if (k === 'mphost') CO.host(); else if (k === 'mpjoin') { CO.join(CO.typed); refresh(); } else if (k === 'mpleave') CO.leave(true);
     else if (k === 'mpcopy') { if (navigator.clipboard) navigator.clipboard.writeText(CO.link()).then(() => { CO.copied = true; refresh(); setTimeout(() => { CO.copied = false; refresh(); }, 2000); }, () => {}); }
+    else if (k === 'mpinv') CO.invite(+a); else if (k === 'mpquit') CO.leaveParty(); else if (k === 'mpyes') CO.answer(true); else if (k === 'mpno') CO.answer(false);
     else if (k === 'mpgo') { MM.close(true); CO.goTo(+a); }
   };
   // an invitation link opens straight on the co-op page with the code filled in
@@ -33236,6 +33278,200 @@ window.SCULPT = (() => {
     } catch (e) { if (!W8.err) { W8.err = e; console.error('war', e); } } };
   W8.folk = folk; W8.band = band; W8.works = works;
 } catch (e) { console.error('war', e); } })();
+
+// ================= XBOX CONTROLLER =================
+// Any standard controller (Xbox, or anything the browser maps like one). In play it presses the same keys and mouse buttons the rest of the
+// game already listens for, so every class, horse, wyrm, dungeon and co-op game takes it. In menus it moves a pointer: the D-pad jumps from
+// button to button, A clicks, B goes back, and text boxes open a keyboard on screen (co-op codes, names, chat).
+// Touch the mouse or keyboard and they take over at once; touch the controller and it does.
+// Two players, one computer: open the game in two separate browsers side by side and give each its own controller in the quick menu.
+// Handle: window.PAD { on, tick(dt), fake, quick(open), osk }
+(function () { try {
+  const CV = renderer.domElement, B = { A: 0, B: 1, X: 2, Y: 3, LB: 4, RB: 5, LT: 6, RT: 7, VIEW: 8, MENU: 9, L3: 10, R3: 11, U: 12, D: 13, L: 14, R: 15 };
+  const PD = window.PAD = { on: false, fake: null, err: null, osk: null };
+  const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (_) { return null; } }, ss = (k, v) => { try { if (v === undefined) return sessionStorage.getItem(k); sessionStorage.setItem(k, v); } catch (_) { return null; } };
+  let OPT = { inv: false, sens: 1, rumble: true }; try { OPT = Object.assign(OPT, JSON.parse(ls('brackenhold-pad') || '{}')); } catch (_) {}
+  const keep = () => ls('brackenhold-pad', JSON.stringify(OPT)); let which = ss('brackenhold-padn') || 'auto', live = -1;
+
+  // ---------- sending keys and mouse buttons ----------
+  const KEY = c => c === 'Space' ? ' ' : /^(Key|Digit)/.test(c) ? c.replace(/^(Key|Digit)/, '').toLowerCase() : c === 'ShiftLeft' ? 'Shift' : c === 'Period' ? '.' : c;
+  function key(type, code, rep, to) { const e = new KeyboardEvent(type, { code, key: KEY(code), bubbles: true, cancelable: true, repeat: !!rep }); e._remap = e._pad = true; (to || document.body).dispatchEvent(e); }
+  const tapKey = (c, to) => { key('keydown', c, false, to); key('keyup', c, false, to); };
+  const held = {};
+  function hold(code, want) { if (!!held[code] === !!want) return; held[code] = !!want; key(want ? 'keydown' : 'keyup', code); }
+  const ptr = (type, el, x, y, o = {}) => { const C = /^pointer/.test(type) ? PointerEvent : MouseEvent, e = new C(type, Object.assign({ bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', isPrimary: true, view: window }, o)); e._pad = true; return el.dispatchEvent(e); };
+  const btn = {};
+  function mouse(n, want) { if (!!btn[n] === !!want) return; btn[n] = !!want; const x = innerWidth / 2, y = innerHeight / 2, t = want ? ['pointerdown', 'mousedown'] : ['pointerup', 'mouseup']; for (const k of t) ptr(k, CV, x, y, { button: n, buttons: want ? (n === 2 ? 2 : 1) : 0 }); }
+  function letGo() { for (const c in held) hold(c, false); mouse(0, false); mouse(2, false); window.PADV = null; }
+  // the browser only lets a real click capture the mouse, and the controller has no use for it
+  { const _rp = CV.requestPointerLock; if (_rp) CV.requestPointerLock = function () { return PD.on ? Promise.resolve() : _rp.apply(CV, arguments); }; }
+
+  // ---------- who is driving ----------
+  document.head.insertAdjacentHTML('beforeend', `<style>
+  body.padOn,body.padOn *{cursor:none!important}
+  #padCur{position:fixed;left:0;top:0;width:30px;height:30px;margin:-15px 0 0 -15px;border:2px solid #f1d48e;border-radius:50%;box-shadow:0 0 0 1px #000,0 0 14px rgba(255,190,90,.65),inset 0 0 8px rgba(255,190,90,.35);z-index:100002;pointer-events:none;display:none}
+  #padCur::after{content:'';position:absolute;left:11px;top:11px;width:4px;height:4px;border-radius:50%;background:#fff2cc;box-shadow:0 0 3px #000}
+  .padHot{outline:2px solid #f1d48e!important;outline-offset:2px}
+  .pb{display:inline-block;min-width:20px;height:20px;line-height:20px;padding:0 4px;box-sizing:border-box;border-radius:11px;text-align:center;font:bold 12px/20px Arial,sans-serif;color:#fff;background:#2b2b2e;box-shadow:0 0 0 1px #000,inset 0 1px 1px rgba(255,255,255,.25)}
+  .pb.A{background:#3f8f2c}.pb.B{background:#b3302a}.pb.X{background:#2b63b8}.pb.Y{background:#b98a12}
+  body.padOn #prompt kbd{font-size:0;border:0;background:#2b63b8;border-radius:50%;min-width:22px;width:22px;height:22px;padding:0;display:inline-block;vertical-align:middle;text-align:center;box-sizing:border-box}
+  body.padOn #prompt kbd::after{content:'X';font:bold 13px/22px Arial,sans-serif;color:#fff}
+  body.padOn #dlg .dk{font-size:0}body.padOn #dlg .dk::after{content:'A choose · B leave';font-size:11px}
+  body.padOn #mmFoot{font-size:0!important}body.padOn #mmFoot kbd{display:none}body.padOn #mmFoot::after{content:'Ⓐ select · Ⓑ back · D-pad or left stick to move';font-size:13px}
+  body.padOn #title h1::after{content:'View button: menus'}
+  body.padOn #hint{display:none!important}
+  body.padOn .csk>b[data-pad]{font-size:0}body.padOn .csk>b[data-pad]::after{content:attr(data-pad);font:bold 9px/13px Arial,sans-serif;color:#fff;background:#232326;border-radius:6px;padding:0 4px;box-shadow:0 0 0 1px #000;white-space:nowrap}
+  body.padLB .csk>b[data-pad]::after{background:#c8962e}
+  #padQ{position:fixed;inset:0;z-index:9000;display:none;align-items:center;justify-content:center;background:rgba(8,6,4,.6);font-family:Georgia,serif;color:#efe4cc}#padQ.on{display:flex}
+  #padQ .pq{width:min(720px,94vw);max-height:92vh;overflow:auto;background:linear-gradient(#1d1610,#120d08);border:1px solid #8a6a32;border-radius:6px;padding:18px 20px;box-shadow:0 10px 60px #000}
+  #padQ h2{margin:0 0 12px;font-weight:normal;letter-spacing:.2em;color:#f1d48e;font-size:20px;text-align:center}
+  #padQ .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(145px,1fr));gap:8px}
+  #padQ button,#padK button{all:unset;box-sizing:border-box;text-align:center;padding:11px 8px;background:rgba(138,106,50,.16);border:1px solid rgba(176,138,72,.4);border-radius:4px;font:15px Georgia,serif;color:#e8dab8;cursor:pointer}
+  #padQ button:hover,#padQ button.padHot,#padK button.padHot{background:rgba(210,160,70,.4);color:#fff}
+  #padQ .lay{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:5px 18px;margin-top:14px;padding-top:12px;border-top:1px solid rgba(176,138,72,.3);font-size:13px;color:#cdbd98}
+  #padK#padK,#padCur#padCur{visibility:visible!important}#padK{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:100000;display:none;width:min(680px,96vw);background:linear-gradient(#1d1610,#120d08);border:1px solid #8a6a32;border-radius:6px;padding:12px;box-shadow:0 6px 50px #000;font-family:Georgia,serif}#padK.on{display:block}
+  #padK .v{min-height:26px;padding:6px 10px;margin-bottom:8px;background:#0a0705;border:1px solid #5a4522;color:#fff2cc;font-size:18px;border-radius:3px;overflow-wrap:anywhere}#padK .r{display:flex;gap:5px;margin-top:5px}#padK .r button{flex:1;padding:9px 0;font-size:17px}
+  #padK .h{color:#b9a27a;font-size:12px;margin-top:8px;text-align:center}
+  </style>`);
+  document.body.insertAdjacentHTML('beforeend', '<div id="padQ"><div class="pq"></div></div><div id="padK"></div><div id="padCur"></div>');
+  const $p = id => document.getElementById(id), cur = $p('padCur'), Qe = $p('padQ'), Ke = $p('padK');
+  let told = false, cx = innerWidth / 2, cy = innerHeight / 2, hot = null, ui = false, moved = 0;
+  function setOn(on) { if (PD.on === on) return; PD.on = on; document.body.classList.toggle('padOn', on); if (!on) { letGo(); unhot(); cur.style.display = 'none'; document.body.classList.remove('padLB'); }
+    else { if (document.pointerLockElement) { MOUSE.locked = false; document.exitPointerLock(); } if (!told) { told = true; toast('Controller ready. The View button opens everything else.'); } } }
+  const human = e => { if (!PD.on || !e.isTrusted) return; if (e.type === 'mousemove' && Math.abs(e.movementX) + Math.abs(e.movementY) < 6) return; setOn(false); if (!isUI() && e.type !== 'mousedown') setEngaged(false); };
+  for (const t of ['mousemove', 'mousedown', 'keydown', 'wheel']) addEventListener(t, human, true);
+  addEventListener('gamepaddisconnected', e => { if (e.gamepad.index === live) { live = -1; if (PD.on) { setOn(false); if (!isUI()) { setEngaged(false); tapKey('Escape'); } toast('Controller disconnected.'); } } });
+
+  // ---------- is a page open? ----------
+  let bigT = 0, big = false;
+  const coChat = () => { const i = $p('coIn'); return !!i && i.style.display === 'block'; };
+  function isUI() { if (Qe.classList.contains('on') || PD.osk || coChat() || !window.MENUS || MENUS.on || MENUS.uiOpen()) return true; const D = window.NBOOK && NBOOK.open; if (D) return true;
+    // anything else that covers the middle of the screen and takes clicks
+    const t = performance.now(); if (t > bigT) { bigT = t + 150; let e = document.elementFromPoint(innerWidth / 2, innerHeight / 2); big = false; for (; e && e !== document.body && e !== document.documentElement; e = e.parentElement) { if (e === CV) break; const r = e.getBoundingClientRect(); if (r.width * r.height > innerWidth * innerHeight * 0.12 && e.querySelector('button,input,[data-id],[data-i]')) { big = true; break; } } }
+    return big; }
+
+  // ---------- the pointer ----------
+  const SEL = 'button,a[href],input,select,textarea,.op,[data-i],[data-id],[data-k],[data-s],[data-put],[data-slot],[data-clr],[data-c],[data-r],[data-tab],[data-st],[data-g],[data-b],[data-look],[data-n],[data-learn],[data-reset],[data-a],[data-app],[data-bb],[data-z],[data-trk],[data-burn],[data-open],.dslot';
+  const seen = r => r.width > 3 && r.height > 3 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight;
+  function targets() { const out = []; for (const el of document.querySelectorAll(SEL)) { if (el.disabled || (PD.osk && !Ke.contains(el)) || (!PD.osk && Qe.classList.contains('on') && !Qe.contains(el))) continue; const r = el.getBoundingClientRect(); if (!seen(r)) continue; const x = Math.max(2, Math.min(innerWidth - 3, r.left + Math.min(r.width / 2, 200))), y = Math.max(2, Math.min(innerHeight - 3, r.top + r.height / 2)), t = document.elementFromPoint(x, y); if (!t || !(t === el || el.contains(t) || (t.tagName === 'LABEL' && t.contains(el)))) continue; if (out.some(o => o.el.contains(el) && o.r.width < r.width * 1.5 && o.r.height < r.height * 1.5)) continue; out.push({ el, r, x, y }); } return out; }
+  function unhot() { if (hot) { hot.classList.remove('padHot'); for (const t of ['pointerout', 'mouseout']) if (hot.isConnected) ptr(t, hot, cx, cy); hot = null; } }
+  function at(x, y) { cx = Math.max(2, Math.min(innerWidth - 3, x)); cy = Math.max(2, Math.min(innerHeight - 3, y)); cur.style.transform = `translate(${cx}px,${cy}px)`; const el = document.elementFromPoint(cx, cy); if (!el) return; const h = el.closest(SEL);
+    if (h !== hot) { unhot(); if (h) { hot = h; h.classList.add('padHot'); for (const t of ['pointerover', 'mouseover']) ptr(t, el, cx, cy); ptr('mouseenter', h, cx, cy, { bubbles: false }); } } ptr('pointermove', el, cx, cy); ptr('mousemove', el, cx, cy); }
+  function snap(dx, dy) { const T = targets(); let best = null, bs = 1e9; for (const t of T) { if (t.el === hot) continue; const ex = t.x - cx, ey = t.y - cy, f = ex * dx + ey * dy, s = Math.abs(ex * dy) + Math.abs(ey * dx); if (f < 4) continue; const sc = f + s * 2.4; if (sc < bs) { bs = sc; best = t; } }
+    if (best && bs < 1500) { at(best.x, best.y); return true; } if (dy) scroll(dy * 120); return false; }
+  function first() { if (Qe.classList.contains('on')) return first2(); const T = targets(); if (!T.length) return; const pick = T.find(t => t.el.classList.contains('op') && !/^\d*\s*Speak freely/.test(t.el.textContent)) || T.find(t => t.el.classList.contains('op')) || T.find(t => t.el.closest('#ivGrid')) || T.find(t => t.el.classList.contains('mmB') && t.el.classList.contains('sel')) || T.find(t => /^(begin|start|continue|yes)/i.test(t.el.textContent.trim())) || T.slice().sort((a, b) => (Math.abs(a.x - innerWidth / 2) + Math.abs(a.y - innerHeight / 2)) - (Math.abs(b.x - innerWidth / 2) + Math.abs(b.y - innerHeight / 2)))[0]; at(pick.x, pick.y); }
+  function scroll(dy) { let el = document.elementFromPoint(cx, cy); if (!el) return; const w = new WheelEvent('wheel', { deltaY: dy, bubbles: true, cancelable: true, clientX: cx, clientY: cy }); w._pad = true; if (!el.dispatchEvent(w)) return; for (; el && el !== document.body; el = el.parentElement) if (el.scrollHeight > el.clientHeight + 2 && /auto|scroll/.test(getComputedStyle(el).overflowY)) { el.scrollTop += dy; return; } }
+  const isText = el => !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|url|)$/.test(el.getAttribute('type') || '')));
+  function press(twice) {
+    if (window.PROGX && PROGX.MG && PROGX.MG.on) return tapKey('Space');
+    let el = document.elementFromPoint(cx, cy); if (!el) return; const lab = el.closest('label'), inp = isText(el) ? el : lab && el.tagName !== 'BUTTON' ? lab.querySelector('input,textarea') : null;
+    if (isText(inp)) return openKeys(inp);
+    if (el.tagName === 'SELECT') { el.selectedIndex = (el.selectedIndex + 1) % el.options.length; for (const t of ['input', 'change']) el.dispatchEvent(new Event(t, { bubbles: true })); return; }
+    if (el.tagName === 'INPUT' && el.type === 'range') { const r = el.getBoundingClientRect(), k = Math.max(0, Math.min(1, (cx - r.left) / r.width)); el.value = +el.min + (+el.max - +el.min) * k; for (const t of ['input', 'change']) el.dispatchEvent(new Event(t, { bubbles: true })); return; }
+    const one = () => { if (!el.isConnected) el = document.elementFromPoint(cx, cy); if (!el) return; ptr('pointerdown', el, cx, cy, { button: 0, buttons: 1 }); ptr('mousedown', el, cx, cy, { button: 0, buttons: 1 }); if (!el.isConnected) return; ptr('pointerup', el, cx, cy, { button: 0 }); ptr('mouseup', el, cx, cy, { button: 0 }); if (el.isConnected) ptr('click', el, cx, cy, { button: 0, detail: 1 }); };
+    one(); if (twice) { one(); if (el && el.isConnected) ptr('dblclick', el, cx, cy, { button: 0, detail: 2 }); }
+  }
+  function back() { if (PD.osk) return shutKeys(false); if (Qe.classList.contains('on')) return quick(false); if (window.MENUS && MENUS.on) { if (MENUS.page !== 'main') { MENUS.page = MENUS.page === 'keys' ? 'set' : 'main'; MENUS.sel = 0; MENUS.arm = null; MENUS.render(); unhot(); first(); } else if (MENUS.mode === 'pause') MENUS.close(false); return; } const ae = document.activeElement; tapKey('Escape', !(window.MENUS && MENUS.on) && isText(ae) && ae.offsetParent ? ae : document.body); }
+
+  // ---------- the keyboard on screen ----------
+  let oskDone = null;
+  const ROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl\'', 'zxcvbnm,.?'];
+  function openKeys(el) { unhot(); PD.osk = { el, id: el.id, up: /coCode|coName/.test(el.id) }; el.focus(); drawKeys(); Ke.classList.add('on'); setTimeout(() => { const b = Ke.querySelector('[data-k="g"]'); if (b && PD.osk) { const r = b.getBoundingClientRect(); at(r.left + r.width / 2, r.top + r.height / 2); } }, 30); }
+  const oskEl = () => { const O = PD.osk; if (!O) return null; if (!O.el.isConnected && O.id) O.el = $p(O.id) || O.el; return O.el; };
+  function drawKeys() { const O = PD.osk, v = oskEl().value, e = document.createElement('div'); e.textContent = v || ' '; const u = c => O.up ? c.toUpperCase() : c;
+    Ke.innerHTML = '<div class="v"></div>' + ROWS.map(r => `<div class="r">${[...r].map(c => `<button data-k="${c === "'" ? '&#39;' : c}">${u(c)}</button>`).join('')}</div>`).join('') + '<div class="r"><button data-k="up">⇧</button><button data-k="sp" style="flex:4">space</button><button data-k="del">⌫</button><button data-k="ok" style="flex:2">Done</button></div><div class="h"><span class="pb A">A</span> type &nbsp; <span class="pb X">X</span> delete &nbsp; <span class="pb Y">Y</span> space &nbsp; <span class="pb">☰</span> done &nbsp; <span class="pb B">B</span> cancel</div>'; Ke.firstChild.replaceChildren(...e.childNodes, '▏'); }
+  function typeK(k) { const O = PD.osk, el = oskEl(); if (!O || !el) return; if (k === 'ok') return shutKeys(true); let v = el.value; if (k === 'up') O.up = !O.up; else { v = k === 'del' ? v.slice(0, -1) : v + (k === 'sp' ? ' ' : O.up ? k.toUpperCase() : k); if (el.maxLength > 0) v = v.slice(0, el.maxLength); el.value = v; const e = new Event('input', { bubbles: true }); el.dispatchEvent(e); } drawKeys(); at(cx, cy); }
+  Ke.addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) { e.stopPropagation(); typeK(b.dataset.k); } });
+  function shutKeys(ok) { const el = oskEl(); PD.osk = null; oskDone = el; Ke.classList.remove('on'); unhot(); if (!el) return; if (ok) { const e = new KeyboardEvent('keydown', { code: 'Enter', key: 'Enter', bubbles: true, cancelable: true }); e._pad = e._remap = true; el.dispatchEvent(e); } else if (el.id === 'coIn') { const e = new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape', bubbles: true, cancelable: true }); e._pad = true; el.dispatchEvent(e); } if (el.isConnected && el.id !== 'coIn') el.blur(); if (isUI()) first(); }
+
+  // ---------- the quick menu: everything that had its own key ----------
+  const cls = () => window.CLASSX && CLASSX.K ? CLASSX.K.CS.cls : '';
+  function pages() { const c = cls(), P = [['Map', 'KeyM'], ['Inventory', 'KeyI'], ['Letters and jobs', 'KeyJ'], ['Status', 'KeyK'], ['Talents', 'KeyP'], [c === 'necro' ? 'Book of the Dead' : 'Spells', 'KeyB'], ['Town chronicle', 'KeyL'], ['The court', 'KeyO'], ['Make camp', 'KeyG'], ['Next tracked job', 'Period'], ['Crouch', 'KeyC']];
+    if (window.ADV && ADV.party && ADV.party.length) P.push(['Party: hold / follow', 'KeyH']); P.push([c === 'necro' ? 'Speak to the greater dead' : 'Call your horse', 'KeyT']); if (c === 'necro') P.push(['Change summon', 'KeyZ'], ['Recall the dead', 'KeyX'], ['Wyrm: mount / leave', 'KeyY']); if (c === 'druid') P.push(['Leave beast form', 'KeyZ'], ['Recall beasts', 'KeyX']); if (window.COOP && COOP.on) P.push(['Co-op chat', 'Enter'], ['Party', 'CoParty']); return P; }
+  const LAY = [['LS', 'move (push far to run)'], ['RS', 'look'], ['RT', 'attack'], ['LT', 'shield / aim / class'], ['RB', 'heavy attack'], ['LB', 'hold for skills'], ['A', 'jump, climb, fly'], ['B', 'crouch'], ['X', 'use, talk, gather'], ['Y', 'first skill'], ['R3', 'look ahead'], ['L3', 'walk / run'], ['▲', 'map'], ['►', 'inventory'], ['▼', 'letters and jobs'], ['◄', 'horse'], ['☰', 'pause'], ['LB+RB', 'fury']];
+  function quick(on) { Qe.classList.toggle('on', on); unhot(); if (!on) return; const n = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean).length : 0;
+    Qe.firstChild.innerHTML = `<h2>CONTROLLER</h2><div class="g">${pages().map(([l, k]) => `<button data-k="${k}">${l}</button>`).join('')}</div><div class="g" style="margin-top:12px"><button data-o="inv">Look up/down: ${OPT.inv ? 'inverted' : 'normal'}</button><button data-o="sens">Look speed: ${OPT.sens < 1 ? 'slow' : OPT.sens > 1 ? 'fast' : 'normal'}</button><button data-o="rumble">Rumble: ${OPT.rumble ? 'on' : 'off'}</button><button data-o="which">Use: ${which === 'auto' ? 'any controller' : 'controller ' + which + ' only'}${n > 1 ? ` (${n} found)` : ''}</button></div><div class="lay">${LAY.map(([b, t]) => `<div><span class="pb ${b}">${b}</span> ${t}</div>`).join('')}</div>`; setTimeout(() => { if (Qe.classList.contains('on')) first2(); }, 30); }
+  const first2 = () => { const b = (hotO && Qe.querySelector(`[data-o="${hotO}"]`)) || Qe.querySelector('button'); hotO = null; if (b) { const r = b.getBoundingClientRect(); at(r.left + r.width / 2, r.top + r.height / 2); } }; let hotO = null;
+  Qe.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; e.stopPropagation(); if (b.dataset.o) { const o = hotO = b.dataset.o; if (o === 'inv') OPT.inv = !OPT.inv; else if (o === 'rumble') { OPT.rumble = !OPT.rumble; rumble(0.6, 0.6, 200); } else if (o === 'sens') OPT.sens = OPT.sens < 1 ? 1 : OPT.sens > 1 ? 0.65 : 1.5; else { which = which === 'auto' ? '1' : +which < 4 ? String(+which + 1) : 'auto'; if (which !== 'auto' && +which > 2 && !navigator.getGamepads()[+which - 1]) which = 'auto'; ss('brackenhold-padn', which); } keep(); quick(true); return; } const k = b.dataset.k; quick(false); bigT = 0; oskDone = null; setTimeout(() => { if (k === 'CoParty') { tapKey('Escape'); if (MENUS.on) { MENUS.page = 'coop'; MENUS.sel = 0; MENUS.render(); } } else tapKey(k); }, 30); for (const t of [320, 800]) setTimeout(() => { if (ui && !PD.osk && (!hot || !hot.isConnected) && performance.now() - moved > 300) first(); }, t); });
+  PD.quick = quick;
+
+  // ---------- rumble ----------
+  function pad() { if (PD.fake) return PD.fake; const L = navigator.getGamepads ? navigator.getGamepads() : []; if (which !== 'auto') return L[+which - 1] || null; if (live >= 0 && L[live] && L[live].connected) { for (const g of L) if (g && g.index !== live && g.mapping === 'standard' && g.buttons.some(b => b.pressed) && !L[live].buttons.some(b => b.pressed)) { live = g.index; break; } return L[live]; } for (const g of L) if (g && g.connected && (g.buttons.some(b => b.pressed) || g.axes.slice(0, 4).some(a => Math.abs(a) > 0.5))) { live = g.index; return g; } return null; }
+  function rumble(a, b, ms) { if (!OPT.rumble || !PD.on) return; PD.rumbles = (PD.rumbles || 0) + 1; try { const g = pad(), v = g && g.vibrationActuator; if (v) { const r = v.playEffect('dual-rumble', { duration: ms, strongMagnitude: a, weakMagnitude: b }); if (r && r.catch) r.catch(() => {}); } } catch (_) {} }
+  { const _h = hurtPlayer; hurtPlayer = function () { const bl = PL.block, r = _h.apply(this, arguments); if (r) rumble(0.8, 0.5, 220); else if (r === false && bl) rumble(0.25, 0.5, 120); return r; }; }
+  { const _d = damageEnemy; damageEnemy = function (e, A, p) { const r = _d(e, A, p); if (PD.on && A && !A.npc && !A.dot && !(window.COOP && COOP.applying)) rumble(A.def && A.def.heavy ? 0.5 : 0.18, 0.3, A.def && A.def.heavy ? 130 : 70); return r; }; }
+
+  // ---------- every frame ----------
+  const was = new Array(17).fill(false); let LX = 0, LY = 0, RX = 0, RY = 0, rep = 0, repDir = '', walk = false, camR = 0, keyRep = 0, uiWait = 0, fr = 1, frT = 0, skHeld = {}, lbDown = false;
+  const dz = (x, y, d) => { const m = Math.hypot(x, y); if (m < d) return [0, 0, 0]; const k = Math.min(1, (m - d) / (0.95 - d)); return [x / m * k, y / m * k, k]; };
+  const skills = () => { try { return CLASSX.K.DEFS[cls()].skills || []; } catch (_) { return []; } };
+  const SKB = [['A', B.A], ['X', B.X], ['Y', B.Y], ['B', B.B], ['▲', B.U], ['►', B.R], ['▼', B.D], ['◄', B.L]];
+  function skill(i) { const s = skills()[i]; if (s) tapKey((/^\d$/.test(s.k) ? 'Digit' : 'Key') + s.k); }
+  function badges() { const L = skills(), box = $p('clsSk'); if (!box) return; for (const c of box.children) { const i = L.findIndex(s => s.id === c.dataset.id), v = i >= 0 && SKB[i] ? (i === 0 ? 'Y' : 'LB ' + SKB[i][0]) : ''; const b = c.querySelector(':scope > b'); if (b) { if (v) b.dataset.pad = v; else delete b.dataset.pad; } } }
+  let badT = 0;
+  function tick(dt) {
+    const g = pad(); if (!g || !g.buttons) { if (PD.on) { setOn(false); } return; }
+    if (which === 'auto' && !PD.fake && !document.hasFocus()) { if (PD.on) letGo(); for (let i = 0; i < 17; i++) was[i] = !!(g.buttons[i] && g.buttons[i].pressed); return; }
+    const dn = i => { const b = g.buttons[i]; return !!b && (i === B.LT || i === B.RT ? b.value > 0.35 || b.pressed && b.value > 0.2 : b.pressed); };
+    const now = []; for (let i = 0; i < 17; i++) now[i] = dn(i);
+    const hit = i => now[i] && !was[i], end = () => { for (let i = 0; i < 17; i++) was[i] = now[i]; };
+    let lm; [LX, LY, lm] = dz(g.axes[0] || 0, g.axes[1] || 0, 0.22); [RX, RY] = dz(g.axes[2] || 0, g.axes[3] || 0, 0.16);
+    if (!PD.on) { if (now.some((v, i) => v && !was[i]) || lm > 0.35 || Math.abs(RX) + Math.abs(RY) > 0.35) setOn(true); else return end(); }
+    MOUSE.x = innerWidth / 2;
+    const U = isUI();
+    if (U !== ui) { ui = U; letGo(); unhot(); lbDown = false; document.body.classList.remove('padLB'); uiWait = 0.12; if (U) { if (MOUSE.engaged) setEngaged(false); setTimeout(() => { if (ui && !hot) first(); }, 140); } else { cur.style.display = 'none'; oskDone = null; } }
+    if (uiWait > 0) uiWait -= dt;
+    if (U) uiTick(dt, g, now, hit, lm); else play(dt, g, now, hit, lm);
+    end();
+  }
+  function uiTick(dt, g, now, hit, lm) {
+    cur.style.display = 'block';
+    const ae = document.activeElement; if (!PD.osk && isText(ae) && ae.id === 'coIn' && coChat() && ae !== oskDone) openKeys(ae); if (!coChat() && oskDone && oskDone.id === 'coIn') oskDone = null;
+    if (lm > 0) { const sp = 260 + 900 * lm * lm; at(cx + LX * sp * dt, cy + LY * sp * dt); moved = performance.now(); } else if (hot && !hot.isConnected) { const was0 = hot.dataset.id, lab = hot.textContent; at(cx, cy); if (hot && hot.dataset.id === 'mpleave' && (was0 !== 'mpleave' || hot.textContent !== lab)) { const t = targets().find(t => t.el.classList.contains('mmB') && t.el.dataset.id !== 'mpleave'); if (t) at(t.x, t.y); } }   // joining must not leave the pointer on Leave
+    if (!hot && typeof DLG !== 'undefined' && DLG.open && performance.now() - moved > 600 && !PD.osk) { const o = targets().find(t => t.el.classList.contains('op')); if (o) at(o.x, o.y); }
+    if (Math.abs(RY) > 0.1) scroll(RY * 900 * dt);
+    // D-pad, repeating while held
+    const d = now[B.U] ? 'U' : now[B.D] ? 'D' : now[B.L] ? 'L' : now[B.R] ? 'R' : ''; if (d !== repDir) { repDir = d; rep = 0.32; if (d) step(d); } else if (d) { rep -= dt; if (rep <= 0) { rep = 0.11; step(d); } }
+    if (uiWait > 0) return;
+    if (window.BOSSM && BOSSM.cine && hit(B.A)) return tapKey('Space');
+    if (PD.osk && !oskEl().isConnected) { shutKeys(false); return; }
+    if (PD.osk) { if (hit(B.X)) return typeK('del'); if (hit(B.Y)) return typeK('sp'); if (hit(B.MENU)) return shutKeys(true); if (hit(B.L3)) return typeK('up'); }
+    if (hit(B.A)) return press(false); if (hit(B.X)) return press(true); if (hit(B.B)) return back();
+    if (hit(B.MENU)) { if (window.MENUS && MENUS.on && MENUS.mode === 'pause' && MENUS.page === 'main') MENUS.close(false); else back(); return; }
+    if (hit(B.VIEW)) { if (Qe.classList.contains('on')) quick(false); else if (typeof MAPUI !== 'undefined' && MAPUI.open) tapKey('KeyM'); else if (typeof INV !== 'undefined' && INV.open) tapKey('KeyI'); return; }
+    if (hit(B.R) && typeof INV !== 'undefined' && INV.open && !hot) tapKey('KeyI');
+  }
+  function step(d) { if (hot && hot.tagName === 'INPUT' && hot.type === 'range' && (d === 'L' || d === 'R')) { hot[d === 'L' ? 'stepDown' : 'stepUp'](); for (const t of ['input', 'change']) hot.dispatchEvent(new Event(t, { bubbles: true })); return; } moved = performance.now(); snap(d === 'L' ? -1 : d === 'R' ? 1 : 0, d === 'U' ? -1 : d === 'D' ? 1 : 0); }
+  function play(dt, g, now, hit, lm) {
+    if (window.__freeze || travelling) { letGo(); if (hit(B.MENU)) tapKey('Escape'); return; }
+    if (!MOUSE.engaged) { MOUSE.engaged = true; hintEl.classList.remove('on'); try { const c = ac(); if (c && c.state === 'suspended') c.resume().catch(() => {}); } catch (_) {} }
+    // moving: the keys say "walking, roughly that way", PADV says exactly which way
+    if (hit(B.L3)) { walk = !walk; toast(walk ? 'Walking.' : 'Running when you push the stick far.'); }
+    const a = Math.atan2(LX, -LY), m = lm > 0.02; window.PADV = m ? { x: Math.sin(a), z: Math.cos(a) } : null;
+    hold('KeyW', m && Math.cos(a) > 0.38); hold('KeyS', m && Math.cos(a) < -0.38); hold('KeyD', m && Math.sin(a) > 0.38); hold('KeyA', m && Math.sin(a) < -0.38); hold('ShiftLeft', m && lm > 0.72 && !walk);
+    keyRep -= dt; if (keyRep <= 0) { keyRep = 0.15; for (const c in held) if (held[c] && c !== 'Space') key('keydown', c, true); }
+    // looking; the view drags a little when a bow or staff is on a foe
+    frT -= dt; if (frT <= 0) { frT = 0.1; fr = 1; try { if (/ranger|mage|necro|druid/.test(cls()) && CLASSX.aimInfo(45).e) fr = 0.6; } catch (_) {} }
+    if (RX || RY) { const k = v => v * (0.35 + 0.65 * Math.abs(v)); cam.yaw -= k(RX) * 3.1 * OPT.sens * fr * dt; cam.pitch = Math.max(-0.15, Math.min(1.2, cam.pitch + k(RY) * 1.9 * OPT.sens * fr * (OPT.inv ? -1 : 1) * dt)); camR = 0; }
+    if (hit(B.R3)) camR = 0.35; if (camR > 0) { camR -= dt; const t = PL.yaw + Math.PI - cam.yaw; cam.yaw += Math.atan2(Math.sin(t), Math.cos(t)) * Math.min(1, dt * 12); cam.pitch += (0.2 - cam.pitch) * Math.min(1, dt * 8); }
+    badT -= dt; if (badT <= 0) { badT = 0.5; badges(); }
+    if (hit(B.MENU)) { letGo(); return tapKey('Escape'); } if (hit(B.VIEW)) { letGo(); return quick(true); }
+    const lb = now[B.LB]; if (lb !== lbDown) { lbDown = lb; document.body.classList.toggle('padLB', lb); if (lb) { hold('Space', false); } }
+    if (lb) { for (let i = 0; i < SKB.length; i++) if (hit(SKB[i][1])) { skill(i); return; } if (hit(B.RB)) { tapKey('KeyQ'); return; } if (hit(B.RT)) tapKey('KeyZ'); if (hit(B.LT)) tapKey('KeyX'); if (hit(B.RT) || hit(B.LT)) lbT = true; }
+    else { lbT = lbT && (now[B.RT] || now[B.LT]);
+      if (hit(B.A)) hold('Space', true); else if (!now[B.A]) hold('Space', false);
+      if (hit(B.X)) tapKey('KeyE'); if (hit(B.B)) { if (window.WYRMX && WYRMX.mounted) hold('KeyC', true); else tapKey('KeyC'); } if (!now[B.B] && held.KeyC) hold('KeyC', false);
+      if (hit(B.Y)) skill(0); if (hit(B.RB)) tapKey('KeyR');
+      if (window.COOP && COOP.ask && (hit(B.U) || hit(B.D))) return COOP.answer(hit(B.U));
+      if (hit(B.U)) return tapKey('KeyM'); if (hit(B.R)) return tapKey('KeyI'); if (hit(B.D)) return tapKey('KeyJ'); if (hit(B.L)) tapKey('KeyT'); }
+    mouse(0, now[B.RT] && !lbT && !(lb && !btn[0])); mouse(2, now[B.LT] && !lbT && !(lb && !btn[2]));
+  }
+  let lbT = false;
+  PD.tick = dt => { try { tick(dt); } catch (e) { if (!PD.err) console.error('pad', e); PD.err = e; } };
+  let last = 0; const loop = t => { requestAnimationFrame(loop); const dt = Math.min(0.1, Math.max(0.001, (t - last) / 1000)); last = t; if (!PD.manual) PD.tick(dt); }; requestAnimationFrame(loop);
+  addEventListener('gamepadconnected', () => { if (!PD.on) { told = true; toast('Controller connected. The View button opens everything else.'); } });
+  PD.isUI = isUI; PD.at = at; PD.pos = () => [cx, cy]; PD.hot = () => hot; PD.opt = OPT; PD.held = held;
+} catch (e) { console.error('pad', e); } })();
 // ================= LOOP =================
 preset('iron'); setEquip('cape', 'on'); townInit(); setArea('city', 'gate');
 const sDmg = document.getElementById('sDmg'), sHits = document.getElementById('sHits'), sDps = document.getElementById('sDps'), sBest = document.getElementById('sBest');
