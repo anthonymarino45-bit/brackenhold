@@ -1557,13 +1557,17 @@ function rawH(x, z) {
   const edge = Math.max(x - (WORLD.x1 - 30), WORLD.x0 + 30 - x, z - (WORLD.z1 - 30), WORLD.z0 + 30 - z); if (edge > 0) h += Math.min(26, edge * edge * 0.02);
   return h;
 }
-const _HC = new Map();
+const _HC = new Map(), PLOTS = []; // PLOTS: x, z, radius, height (lands.js)
 function WH(x, z) {
   const tm = townMask(x, z); if (tm >= 0.999) return 0;
   let h = rawH(x, z);
   const [rd, qx, qz] = roadNear(x, z); if (rd < 11) { const hr = rawH(qx, qz); h = h + (hr - h) * (1 - sstep(3.5, 11, rd)); }
   // a pad blends back to the land over a band that widens with the height it has to make up, so a pad on a hillside slopes off as a bank, not a cliff
   for (const [fx, fz, fr, fh] of FLAT) { const d = Math.hypot(x - fx, z - fz); if (d < fr * 1.8 + 40) { const ph = fh === null ? rawH(fx, fz) : fh, out = Math.min(fr * 1.8 + 40, fr + Math.max(fr * 0.8, Math.abs(ph - h) * 2.2)); if (d < out) { const t = 1 - sstep(fr, out, d); h += (ph - h) * t; } } }
+  // building plots: dead level under every house. Where plots lie close together the ground between them is shared out by nearness, so no plot can tilt another
+  if (PLOTS.length) { let sw = 0, sh = 0, tm2 = 0; for (const p of PLOTS) { const dx = x - p[0], dz = z - p[1], R = p[2] + 5; if (dx > R || dx < -R || dz > R || dz < -R) continue; const d = Math.hypot(dx, dz); if (d >= R) continue;
+      const g = Math.max(0.02, d - p[2]), w = 1 / (g * g); if (p[3] === undefined) p[3] = rawH(p[0], p[1]); sw += w; sh += w * p[3]; tm2 = Math.max(tm2, 1 - sstep(p[2], R, d)); }
+    if (sw) h += (sh / sw - h) * tm2; }
   for (const [px, pz, pr] of POOLS) { const d = Math.hypot(x - px, z - pz); if (d < pr) h -= 0.75 * (1 - sstep(pr * 0.45, pr, d)); }
   return h * (1 - tm);
 }
@@ -3804,12 +3808,19 @@ function setArea(name, spawn) {
 }
 function travel(name, spawn) { if (travelling) return; travelling = true; fadeEl.classList.add('on'); closeTalk(); setTimeout(() => { setArea(typeof name === 'function' ? name() : name, spawn); fadeEl.classList.remove('on'); travelling = false; }, 380); }
 function interact() { if (INTERACT && !travelling && !DLG.open) INTERACT.go(); }
+// how a fire breathes: slow and slight, never a strobe
+function fireV(t, s) { return Math.sin(t * 2.1 + s) * 0.3 + Math.sin(t * 3.7 + s * 2) * 0.17 + Math.sin(t * 6.1 + s * 3) * 0.06; }
+var CAMRECT = window.CAMRECT = [];
 function camBlock(T, off) {
   if (!AREA || AREA.name !== 'city') return 1;
   let k = 1;
   for (const c of CITY_COLL) { if (!c.box) continue; const b = c.box; let t0 = 0, t1 = 1, miss = false;
     for (const [p, d, lo, hi] of [[T.x, off.x, b[0], b[1]], [T.z, off.z, b[2], b[3]]]) { if (Math.abs(d) < 1e-6) { if (p < lo || p > hi) { miss = true; break; } } else { let a = (lo - p) / d, bb = (hi - p) / d; if (a > bb) { const tt = a; a = bb; bb = tt; } t0 = Math.max(t0, a); t1 = Math.min(t1, bb); } }
     if (!miss && t0 <= t1 && t0 > 0.02 && t0 < k && T.y + off.y * t0 < (c.h || 8)) k = t0; }
+  // the turned houses of the far towns (CAMRECT: x, z, half width, half depth, cos, sin, height, ground), so the view never ends up inside one
+  for (const r of CAMRECT) { const ex = T.x - r[0], ez = T.z - r[1]; if (ex * ex + ez * ez > 900) continue; const px = ex * r[4] - ez * r[5], pz = ex * r[5] + ez * r[4], dx = off.x * r[4] - off.z * r[5], dz = off.x * r[5] + off.z * r[4];
+    let t0 = 0, t1 = 1; for (let i = 0; i < 2; i++) { const p = i ? pz : px, d = i ? dz : dx, h = i ? r[3] : r[2]; if (Math.abs(d) < 1e-6) { if (Math.abs(p) > h) t1 = -1; } else { const a = (-h - p) / d, b = (h - p) / d; t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b)); } }
+    if (t0 <= t1 && t0 > 0.02 && t0 < k && T.y + off.y * t0 < r[7] + r[6] + 0.5) k = t0; }
   return Math.max(0.1, k - 0.05);
 }
 function postCamera() { if (GAME.sway > 0.01) { const t = performance.now() / 1000; camera.rotation.z += Math.sin(t * 1.1) * 0.04 * GAME.sway; camera.position.x += Math.sin(t * 0.7) * 0.05 * GAME.sway; } }
@@ -3846,14 +3857,14 @@ function updateArea(dt) {
   if (INTERACT) promptEl.innerHTML = `<kbd>E</kbd>${INTERACT.label}${INTERACT.sub ? `<small>${INTERACT.sub}</small>` : ''}`;
   trackT -= dt; if (trackT <= 0 && typeof ITEMS !== 'undefined') { trackT = 0.25; renderTracker(); }
   for (const n of AREA.npcs) updateNPC(n, dt, t);
-  for (const f of AREA.fires) { const v = Math.sin(t * 11 + f.seed) * 0.5 + Math.sin(t * 23 + f.seed * 2) * 0.3 + Math.sin(t * 41 + f.seed * 3) * 0.2; f.L.intensity = f.base * (0.85 + 0.15 * v); f.f1.scale.set(1 + 0.1 * v, 1 + 0.2 * v, 1 + 0.1 * v); f.f2.scale.y = 1 + 0.25 * v; f.glow.material.opacity = 0.5 + 0.1 * v; }
+  for (const f of AREA.fires) { const v = fireV(t, f.seed); f.L.intensity = f.base * (0.85 + 0.15 * v); f.f1.scale.set(1 + 0.1 * v, 1 + 0.2 * v, 1 + 0.1 * v); f.f2.scale.y = 1 + 0.25 * v; f.glow.material.opacity = 0.5 + 0.1 * v; }
   updateMusic(!!AREA.music && !!GAME.flags.song);
   ambFountain(AREA.name === 'city' ? 0.07 * Math.pow(clamp(1 - Math.hypot(PL.pos.x, PL.pos.z) / 24, 0, 1), 2) : 0);
   if (AREA.name !== 'city') return;
   if (window.DAYN) DAYN.place(); else { sun.position.set(PL.pos.x + 30, 52, PL.pos.z - 25); sun.target.position.set(PL.pos.x, 0, PL.pos.z); }
   for (const tx of FALL) tx.offset.y -= dt * 0.9;
   for (const c of CLOUDS) { c.position.x += c.userData.v * dt; if (c.position.x > 260) c.position.x = -260; }
-  FORGE.light.intensity = 7 + Math.sin(t * 9) * 1.2 + Math.sin(t * 23) * 0.8; FORGE.coal.color.setHSL(0.05 + Math.sin(t * 3) * 0.01, 1, 0.55 + Math.sin(t * 7) * 0.05);
+  FORGE.light.intensity = 7 + Math.sin(t * 2.3) * 0.6 + Math.sin(t * 4.1) * 0.3; FORGE.coal.color.setHSL(0.05 + Math.sin(t * 3) * 0.01, 1, 0.55 + Math.sin(t * 7) * 0.05);
   const d = new Date(); FORGE.clockH.rotation.z = -((d.getHours() % 12) + d.getMinutes() / 60) / 12 * Math.PI * 2; FORGE.clockM.rotation.z = -d.getMinutes() / 60 * Math.PI * 2;
   for (const s of SPARKS) { if (s.life <= 0) continue; s.life -= dt; s.v.y -= 9 * dt; s.m.position.addScaledVector(s.v, dt); s.m.lookAt(s.m.position.clone().add(s.v)); s.m.material.opacity = Math.min(1, s.life * 4); if (s.life <= 0) s.m.visible = false; }
   GLINT.material.opacity = 0.4 + 0.4 * Math.max(0, Math.sin(t * 3)); GLINT.visible = HAMMER.visible;
@@ -4213,10 +4224,10 @@ function worldTick(dt) {
   PL.hurtT += dt; if (!PL.dead && PL.hurtT > 6 && PL.hp < PL.maxHp) PL.hp = Math.min(PL.maxHp, PL.hp + dt * 3);
   hpEl.style.width = (PL.hp / PL.maxHp * 100) + '%'; hpTx.textContent = `${Math.ceil(PL.hp)} / ${PL.maxHp}`;
   updateEnemies(dt, t);
-  if (AREA.name === 'cave') { for (const f of CAVE.torches) { const v = Math.sin(t * 11 + f.seed) * 0.5 + Math.sin(t * 23 + f.seed * 2) * 0.3; f.L.intensity = f.base * (0.85 + 0.15 * v); f.f.scale.y = 1 + 0.2 * v; f.gl.material.opacity = 0.6 + 0.12 * v; }
-    for (const f of CAVE.fires) { const v = Math.sin(t * 9 + f.seed) * 0.5 + Math.sin(t * 19 + f.seed) * 0.3; f.L.intensity = f.base * (0.85 + 0.15 * v); f.f1.scale.set(1 + 0.1 * v, 1 + 0.2 * v, 1 + 0.1 * v); f.f2.scale.y = 1 + 0.25 * v; f.glow.material.opacity = 0.5 + 0.1 * v; } }
+  if (AREA.name === 'cave') { for (const f of CAVE.torches) { const v = fireV(t, f.seed); f.L.intensity = f.base * (0.85 + 0.15 * v); f.f.scale.y = 1 + 0.2 * v; f.gl.material.opacity = 0.6 + 0.12 * v; }
+    for (const f of CAVE.fires) { const v = fireV(t, f.seed); f.L.intensity = f.base * (0.85 + 0.15 * v); f.f1.scale.set(1 + 0.1 * v, 1 + 0.2 * v, 1 + 0.1 * v); f.f2.scale.y = 1 + 0.25 * v; f.glow.material.opacity = 0.5 + 0.1 * v; } }
   if (AREA.name === 'city') {
-    for (const f of WILD.signs) { const v = Math.sin(t * 11 + f.seed) * 0.5 + Math.sin(t * 23 + f.seed * 2) * 0.3; f.L.intensity = 4 * (0.85 + 0.15 * v); f.f.scale.y = 1 + 0.2 * v; }
+    for (const f of WILD.signs) { const v = fireV(t, f.seed); f.L.intensity = 4 * (0.85 + 0.15 * v); f.f.scale.y = 1 + 0.2 * v; }
     for (const s of WILD.sheep) { s.t += dt; const graze = Math.max(0, Math.sin(s.t * 0.7)); s.head.rotation.x = graze * 0.95; const walk = Math.sin(s.t * 0.23) > 0.6; if (s.legs) s.legs.forEach((L, i) => { L.rotation.x = walk ? Math.sin(s.t * 7 + (i === 0 || i === 3 ? 0 : Math.PI)) * 0.35 : L.rotation.x * 0.9; }); if (s.body) s.body.position.y = 0.62 + (walk ? Math.abs(Math.sin(s.t * 7)) * 0.015 : 0); if (Math.sin(s.t * 0.23) > 0.6) { const g = s.g.position; g.x += Math.sin(s.yaw) * dt * 0.4; g.z += Math.cos(s.yaw) * dt * 0.4; s.g.rotation.y = s.yaw; const [px, pz, pr] = WILD.pen, d = Math.hypot(g.x - px, g.z - pz); if (d > pr - 1.2) { s.yaw += Math.PI * 0.8; g.x = px + (g.x - px) * (pr - 1.25) / d; g.z = pz + (g.z - pz) * (pr - 1.25) / d; } } }
     discover();
   }
@@ -4652,7 +4663,7 @@ const ALLIES = []; // adventurers and party members enemies may fight: { name, p
   // ---------- living details: fire flicker, drifting mist and wisps ----------
   const _wt = worldTick;
   worldTick = function (dt) { _wt(dt); BEAST.tickLids(dt); if (AREA.name !== 'city') return; const t = performance.now() / 1000; ZN.clock += dt;
-    for (const f of ZN.fires) { const v = Math.sin(t * 11 + f.seed) * 0.5 + Math.sin(t * 23 + f.seed * 2) * 0.3; f.L.intensity = f.base * (0.85 + 0.15 * v); f.f1.scale.y = 1 + 0.2 * v; if (f.f2 !== f.f1) f.f2.scale.y = 1 + 0.25 * v; if (f.glow.material) f.glow.material.opacity = 0.5 + 0.1 * v; }
+    for (const f of ZN.fires) { const v = fireV(t, f.seed); f.L.intensity = f.base * (0.85 + 0.15 * v); f.f1.scale.y = 1 + 0.2 * v; if (f.f2 !== f.f1) f.f2.scale.y = 1 + 0.25 * v; if (f.glow.material) f.glow.material.opacity = 0.5 + 0.1 * v; }
     if (Math.hypot(PL.pos.x + 186, PL.pos.z + 266) < 120) { for (const m of ZN.mist) { m.s.position.x = m.x + Math.sin(t * 0.07 + m.ph) * 4; m.s.material.opacity = 0.16; }
       for (const w of ZN.wisps) { const a = t * 0.4 + w.ph; w.s.position.set(w.x + Math.cos(a) * w.r, gy(w.x, w.z) + 1.2 + Math.sin(t * 1.7 + w.ph) * 0.3, w.z + Math.sin(a * 1.3) * w.r); w.s.material.opacity = 0.6 + 0.3 * Math.sin(t * 3 + w.ph); } } };
 }
@@ -5140,6 +5151,9 @@ const RLM_NOGRASS = [[-50, 152, 40], [205, -78, 24], [40, 140, 16]]; // snow, sc
     if (e.B && !K.noWpn && (K.wpn || K.rig === 'lord')) { const w = grp(e.B.fa[-1], [0, -0.33, 0.02]); WPN[K.rig === 'lord' && !K.wpn ? 'lordblade' : K.wpn[Math.floor(fR() * K.wpn.length)]](w); addOutlines(w); e.wpn = w; e.wpnHome = w.position.clone(); }
     // the Underneath is no place for the unready: its people take far more killing, hit harder, come faster and shrug off blows
     if ((deep && !ra) || ra === 'under' || ra === 'citadel') { e.hell = true; const bk = e.boss ? 2.6 : 3.4, dk = e.boss ? 1.5 : 1.85; e.hp = e.maxHp = Math.round(K.hp * bk); e.dmg = K.dmg.map(v => Math.round(v * dk)); e.speed = K.speed * 1.1; e.sight = K.sight * 1.2; e.xp = Math.round(K.xp * 1.6); }
+    // the cults hold their ground as hard: the Vesper Covenant in its hollow, and the Cinder Choir at St. Orrin's
+    const vesper = K.cult || kind === 'vesperknight' || kind === 'veshra', choir = !ra && o.zone === 'orrin';
+    if (!e.hell && (vesper || choir)) { e.hell = true; e.choir = choir; const bk = vesper ? (e.boss ? 2.4 : 2.8) : (e.boss ? 3.2 : 2.6), dk = vesper ? (e.boss ? 1.5 : 1.75) : 1.6; e.hp = e.maxHp = Math.round(K.hp * bk); e.dmg = K.dmg.map(v => Math.round(v * dk)); e.speed = K.speed * 1.1; e.sight = K.sight * 1.2; e.xp = Math.round(K.xp * 1.6); }
     e.big = e.boss; e.chief = false;
     (ra ? RLM.RG[ra] : deep ? DEEPG : CITY).add(e.g); e.g.position.set(x, deep ? 0 : gy(x, z), z); e.g.rotation.y = o.yaw ?? fR() * 6;
     if (o.dormant) e.dormant = true;
@@ -5150,7 +5164,7 @@ const RLM_NOGRASS = [[-50, 152, 40], [205, -78, 24], [40, 140, 16]]; // snow, sc
   RLM.bossDown = bossDown;
 
   // heavy things barely budge when struck
-  { const _de = damageEnemy; damageEnemy = function (e, A, p) { const was = e.dead, at0 = e.atk, st0 = e.stag; _de(e, A, p); if (e.rz && !was) { if (e.hell && !e.dead) { if (at0 && !e.atk && Math.random() > (A.def.heavy && !e.boss ? 0.35 : 0.08)) e.atk = at0; e.stag = st0 > 0.5 ? st0 : Math.min(e.stag, A.def.heavy ? 0.22 : 0.06); } if (e.K.heavy && e.kb) e.kb.multiplyScalar(e.boss ? 0.5 : 0.35); if (e.K.heavy) e.stag = Math.min(e.stag, e.boss ? 0.12 : 0.2);
+  { const _de = damageEnemy; damageEnemy = function (e, A, p) { const was = e.dead, at0 = e.atk, st0 = e.stag; _de(e, A, p); if (e.rz && !was) { if (e.choir) for (const q of ENEMIES.city) if (q.choir && !q.dead && !q.dormant && Math.hypot(q.g.position.x - e.g.position.x, q.g.position.z - e.g.position.z) < 28) q.aggro = true; if (e.hell && !e.dead) { if (at0 && !e.atk && Math.random() > (A.def.heavy && !e.boss ? 0.35 : 0.08)) e.atk = at0; e.stag = st0 > 0.5 ? st0 : Math.min(e.stag, A.def.heavy ? 0.22 : 0.06); } if (e.K.heavy && e.kb) e.kb.multiplyScalar(e.boss ? 0.5 : 0.35); if (e.K.heavy) e.stag = Math.min(e.stag, e.boss ? 0.12 : 0.2);
       if (!e.dead && (e.S || e.K.rig === 'imp') && Math.random() < 0.5) (e.S && e.K.rig === 'spider' ? hiss : e.K.rig === 'wraith' ? shriek : shriek)(e); if (e.dead) onDeath(e); } }; }
   function onDeath(e) {
     if (e.boss) { F()['b_' + e.K.boss] = true; roar(e, true); }
@@ -5944,8 +5958,8 @@ const RLM_NOGRASS = [[-50, 152, 40], [205, -78, 24], [40, 140, 16]]; // snow, sc
       for (let i = 0; i < p.count; i++) { const x = B[i * 3], y = B[i * 3 + 1], k = (h / 2 - y) / h; p.array[i * 3 + 2] = B[i * 3 + 2] + Math.sin(t * 2.3 + x * 2.4 + y * 1.2 + m.userData.sway) * 0.09 * k; } p.needsUpdate = true; }
     if (AREA.name === 'city') {
       // the chapel's braziers and the cairn-fires
-      for (const f of RLM.braz) { if (Math.abs(f.g.position.x - PL.pos.x) > 70 || Math.abs(f.g.position.z - PL.pos.z) > 70) continue; const v = Math.sin(t * 11 + f.seed) * 0.5 + Math.sin(t * 23 + f.seed * 2) * 0.3; f.L.intensity = f.base * (0.85 + 0.15 * v); f.f1.scale.set(1 + 0.1 * v, 1 + 0.2 * v, 1 + 0.1 * v); f.glow.material.opacity = 0.5 + 0.1 * v; }
-      for (const f of RLM.cairns) if (f.on) { const v = Math.sin(t * 9 + f.seed) * 0.5 + Math.sin(t * 19 + f.seed) * 0.3; f.L.intensity = f.base * (0.85 + 0.15 * v); f.f1.scale.y = 1 + 0.2 * v; }
+      for (const f of RLM.braz) { if (Math.abs(f.g.position.x - PL.pos.x) > 70 || Math.abs(f.g.position.z - PL.pos.z) > 70) continue; const v = fireV(t, f.seed); f.L.intensity = f.base * (0.85 + 0.15 * v); f.f1.scale.set(1 + 0.1 * v, 1 + 0.2 * v, 1 + 0.1 * v); f.glow.material.opacity = 0.5 + 0.1 * v; }
+      for (const f of RLM.cairns) if (f.on) { const v = fireV(t, f.seed); f.L.intensity = f.base * (0.85 + 0.15 * v); f.f1.scale.y = 1 + 0.2 * v; }
       const dT = Math.hypot(PL.pos.x - RLM.TXX, PL.pos.z - RLM.TXZ), dW = Math.hypot(PL.pos.x - RLM.WX, PL.pos.z - RLM.WZ), dC = Math.hypot(PL.pos.x - (RLM.CX + 11), PL.pos.z - RLM.CZ);
       // snow over Frostmere
       RLM.snow.visible = dT < 70; if (RLM.snow.visible) { RLM.snow.position.set(PL.pos.x, gy(PL.pos.x, PL.pos.z) - 2, PL.pos.z); driftPoints(_snowPos, dt, -1.1, 0.6, t, 18, 0); RLM.snow.material.opacity = 0.85 * clamp((70 - dT) / 30, 0, 1); }
@@ -5954,7 +5968,7 @@ const RLM_NOGRASS = [[-50, 152, 40], [205, -78, 24], [40, 140, 16]]; // snow, sc
       if (dW < 90) for (const m of RLM.weepMist) { m.s.position.x = m.x + Math.sin(t * 0.08 + m.ph) * 3.5; m.s.position.z = m.z + Math.cos(t * 0.06 + m.ph) * 2.5; }
       // the rift breathes
       if (dC < 120) { const R = RLM.rift, open = R.open ? 1 : 0.55; R.k = lerp(R.k || open, open, damp(1.5, dt)); R.g.scale.setScalar(R.k * (1 + Math.sin(t * 2.1) * 0.03)); R.L.forEach((m, i) => m.rotation.z += dt * (0.5 + i * 0.45) * (i % 2 ? -1 : 1));
-        for (const r of R.rocks) { r.a += dt * r.s; r.k.position.set(Math.cos(r.a) * r.r * 0.8, Math.sin(r.a) * r.r * 0.85, r.k.position.z); r.k.rotation.x += dt * 0.7; } R.Lt.intensity = 12 + Math.sin(t * 5) * 2 + Math.sin(t * 13) * 1.5;
+        for (const r of R.rocks) { r.a += dt * r.s; r.k.position.set(Math.cos(r.a) * r.r * 0.8, Math.sin(r.a) * r.r * 0.85, r.k.position.z); r.k.rotation.x += dt * 0.7; } R.Lt.intensity = 12 + Math.sin(t * 1.9) * 1.4 + Math.sin(t * 3.7) * 0.6;
         if (RLM.rune) RLM.rune.material.opacity = bossDown('malveth') ? 0.25 : 0.65 + Math.sin(t * 2.5) * 0.25;
         if (Math.random() < dt * 6 * R.k) { const a = Math.random() * 6.28; puff(new V3(R.g.position.x - 0.3, R.g.position.y + Math.sin(a) * 2.6 * R.k, R.g.position.z + Math.cos(a) * 2.1 * R.k), 0xff6a20, 1, 0.8, 0.5, 1.2, 1); } }
     }
@@ -6199,7 +6213,7 @@ const RLM_NOGRASS = [[-50, 152, 40], [205, -78, 24], [40, 140, 16]]; // snow, sc
     sun.position.set(PL.pos.x - 8, 24, PL.pos.z + 6); sun.target.position.set(PL.pos.x, 0, PL.pos.z);
     UW.dust.position.set(PL.pos.x, 0, PL.pos.z); UW.souls.position.set(PL.pos.x, 0, PL.pos.z); drift(_dp, dt, -0.35, 0.5, t, 16, -2); drift(_sp, dt, 0.7, 1.0, t, 16, -6);
     for (const w of UW.wisps) { w.s.position.set(w.x + Math.cos(t * 0.4 + w.ph) * w.r, w.y + Math.sin(t * 0.9 + w.ph) * 0.4, w.z + Math.sin(t * 0.35 + w.ph) * w.r); w.s.material.opacity = 0.55 + Math.sin(t * 2.1 + w.ph) * 0.25; }
-    for (const f of UW.fires) { const v = Math.sin(t * 7 + f.seed) * 0.5 + Math.sin(t * 17 + f.seed * 2) * 0.3; f.L.intensity = f.base * (0.85 + 0.15 * v); f.f1.scale.set(1 + 0.1 * v, 1 + 0.2 * v, 1 + 0.1 * v); }
+    for (const f of UW.fires) { const v = fireV(t, f.seed); f.L.intensity = f.base * (0.85 + 0.15 * v); f.f1.scale.set(1 + 0.1 * v, 1 + 0.2 * v, 1 + 0.1 * v); }
     if (UW.boat) { UW.boat.position.y = ABYSS_Y + 0.9 + Math.sin(t * 0.8) * 0.08; UW.boat.rotation.z = Math.sin(t * 0.6) * 0.03; }
     if (F().uwChest && UW.chest.lid.rotation.x > -1.5) { UW.chest.lid.rotation.x = -1.6; UW.chest.gl.visible = false; }
     // the Hollow King: the rune wakes with him, and when he is hurt the floor gives up its dead
@@ -6493,7 +6507,7 @@ const RLM_NOGRASS = [[-50, 152, 40], [205, -78, 24], [40, 140, 16]]; // snow, sc
     lavaA.offset.x += dt * 0.006; lavaA.offset.y += dt * 0.011; lavaB.offset.x -= dt * 0.017; RLM.fallTex.offset.y += dt * 0.35;
     sun.position.set(PL.pos.x + 8, 24, PL.pos.z + 6); sun.target.position.set(PL.pos.x, 0, PL.pos.z);
     ash.position.set(PL.pos.x, 0, PL.pos.z); embers.position.set(PL.pos.x, 0, PL.pos.z); drift(_ap, dt, -0.6, 0.8, t, 17, -3); drift(_ep, dt, 1.3, 1.2, t, 17, -5);
-    for (const f of CT.fires) { const v = Math.sin(t * 9 + f.seed) * 0.5 + Math.sin(t * 19 + f.seed * 2) * 0.3; f.L.intensity = f.base * (0.85 + 0.15 * v); f.f1.scale.set(1 + 0.1 * v, 1 + 0.2 * v, 1 + 0.1 * v); }
+    for (const f of CT.fires) { const v = fireV(t, f.seed); f.L.intensity = f.base * (0.85 + 0.15 * v); f.f1.scale.set(1 + 0.1 * v, 1 + 0.2 * v, 1 + 0.1 * v); }
     gateT -= dt; if (gateT <= 0) { gateT = 0.5; const was = CT.gatesOpen; setGates(); CT.gatesOpen = (down('kharzog') || ZN.felled('kharzog')); if (CT.gatesOpen && was === false) toast('Far off, chains run out and iron grinds. The gates of the throne hall are rising.'); }
     const mk = RLM.bosses.malzareth;
     if (mk) { CT.sigil.material.opacity = mk.dead ? 0.12 : mk.aggro ? 0.75 + Math.sin(t * 4) * 0.2 : 0.4 + Math.sin(t * 1.2) * 0.08;
@@ -8225,8 +8239,12 @@ window.LND = LND;
   // the new districts round the race towns (districts.js): each building gets its own level terrace
   const DSLOTS = typeof districtPlan === 'function' ? districtPlan({ REG, rawH: (x, z) => rawH(x, z), road: newRoadDist, pads: PADS.concat(POIPADS) }) : [];
   for (const s of DSLOTS) if (!s.stilt) POIPADS.push([s.x, s.z, s.pr, null]);
+  // Emberhaven stands on one level shelf, wall and all: its houses each had a terrace of their own on the cinder mounds, and every terrace tilted its neighbours
+  POIPADS.push([154, -458, 47, null]);
   LND.dslots = DSLOTS;
   for (const p of PADS.concat(POIPADS)) FLAT.push(p);
+  for (const s of DSLOTS) if (!s.stilt && s.race !== 'tiefling') PLOTS.push([s.x, s.z, s.rad + 1.3]);
+  for (const p of PADS) if (p[3] === null && p[0] !== 154) PLOTS.push([p[0], p[1], p[2] - 2]);
   LND.PADS = PADS;
   if (AREAS.city) AREAS.city.bounds.splice(0, 4, NW.x0, NW.x1, NW.z0, NW.z1);
   for (const r of REG) RLM_NOGRASS.push([r.x, r.z, r.id === 'dragon' ? 105 : r.id === 'tiefling' ? 58 : r.id === 'gnoll' ? 40 : r.foe ? 14 : 24]);
@@ -8817,7 +8835,7 @@ window.LND = LND;
       w(dx, dz) { return [r.x + dx, r.z + dz]; } };
     return S; }
   // circles of collider along a rotated rectangle
-  function collRect(x, z, w, d, ry, h = 6) { const n = Math.max(1, Math.round(Math.max(w, d) / Math.min(w, d))), rad = Math.min(w, d) / 2 + 0.1, along = w >= d, len = Math.max(w, d);
+  function collRect(x, z, w, d, ry, h = 6) { if (h > 2) CAMRECT.push([x, z, w / 2 + 0.25, d / 2 + 0.25, Math.cos(ry), Math.sin(ry), h, WH(x, z)]); const n = Math.max(1, Math.round(Math.max(w, d) / Math.min(w, d))), rad = Math.min(w, d) / 2 + 0.1, along = w >= d, len = Math.max(w, d);
     for (let i = 0; i < n; i++) { const u = (i + 0.5) / n - 0.5, lx = along ? u * len : 0, lz = along ? 0 : u * len; cc(x + Math.cos(ry) * lx + Math.sin(ry) * lz, z - Math.sin(ry) * lx + Math.cos(ry) * lz, rad * (n > 1 ? 1.08 : 1), h); } }
   const T = (c, g = G_CLOTH, o) => toon(c, g, o);
   const EARG = new THREE.ConeGeometry(0.02, 0.1, 6), CRESTG = new THREE.ConeGeometry(0.018, 0.07, 5), TAILG = new THREE.ConeGeometry(0.085, 0.85, 8), TUSKG = new THREE.ConeGeometry(0.013, 0.065, 6), OEARG = new THREE.ConeGeometry(0.03, 0.12, 6);
@@ -9341,7 +9359,7 @@ window.LND = LND;
       doneLine: 'The carts came through this morning without a single arrow in them. You have a friend in every house in the March.', finish: () => { F().f_halfelf = 1; gainGold(85); PROGX.gainXP(250); addItem('l_waybread', 2); addItem('potion', 1); } }); }
 
   // ===================== EMBERHAVEN, the tieflings of the Cinderwaste =====================
-  { const S = town('tiefling'), root = S.root, basalt = T(0x3a3436, G_CLOTH, { map: TEX.cstone }), basaltL = T(0x5a5254, G_CLOTH, { map: TEX.cstone }), glowR = basic(0xff5a2a), violet = basic(0xb87aff), crimson = T(0x7a1420, G_CLOTH, { side: DS }), lant = [];
+  { const S = town('tiefling'), root = S.root, basalt = T(0x3a3436, G_CLOTH, { map: TEX.cstone }), basaltL = T(0x5a5254, G_CLOTH, { map: TEX.cstone }), emberW = basic(0x9a4416), lead = T(0x1c1614), violet = basic(0xb87aff), crimson = T(0x7a1420, G_CLOTH, { side: DS }), lant = [];
     const road = Math.atan2(157 - S.cx, -444 - S.cz);
     // a low basalt wall with a gap toward the road
     for (let i = 0; i < 80; i++) { const a = i / 80 * TAU; let da = Math.abs(((a - road) % TAU + TAU) % TAU); da = Math.min(da, TAU - da); if (da < 0.11) continue;
@@ -9349,7 +9367,9 @@ window.LND = LND;
     // houses of black stone with ember-lit windows
     for (const [dx, dz, w, d] of [[-10, -7, 6, 5], [10, -6, 6, 5], [-11, 8, 5.5, 5], [11, 9, 6, 5], [-3, -14, 7, 4.5]]) { const ry = S.face(dx, dz), g = S.part(dx, dz, ry);
       mesh(sbox(w, 3.4, d, 3), basalt, g, [0, 1.7, 0]); box(g, basaltL, w + 0.6, 0.4, d + 0.6, 0, 3.6, 0); for (let k = 0; k < 4; k++) box(g, basaltL, 0.6, 0.6, 0.6, -w / 2 + 0.3 + k * (w - 0.6) / 3, 4.0, d / 2);
-      box(g, T(0x2a1a1a), 1.1, 2.1, 0.1, 0, 1.05, d / 2 + 0.03); for (const s of [-1, 1]) box(g, glowR, 0.5, 0.9, 0.05, s * w * 0.3, 2.1, d / 2 + 0.04);
+      box(g, T(0x2a1a1a), 1.1, 2.1, 0.1, 0, 1.05, d / 2 + 0.03); for (const s of [-0.66, 0.66]) box(g, basaltL, 0.18, 2.3, 0.2, s, 1.1, d / 2 + 0.06); box(g, basaltL, 1.6, 0.22, 0.22, 0, 2.28, d / 2 + 0.06); box(g, basaltL, 1.9, 0.18, 0.8, 0, 0.05, d / 2 + 0.4);
+      // deep-set leaded windows with a sill and a lintel, the fire showing through them
+      for (const s of [-1, 1]) { const x = s * w * 0.32, z = d / 2; box(g, emberW, 0.62, 0.95, 0.04, x, 2.0, z + 0.03); for (const k of [-1, 1]) box(g, basaltL, 0.12, 1.15, 0.16, x + k * 0.36, 2.0, z + 0.06); box(g, basaltL, 0.95, 0.14, 0.26, x, 1.45, z + 0.09); box(g, basaltL, 0.9, 0.16, 0.2, x, 2.56, z + 0.07); box(g, lead, 0.035, 0.95, 0.05, x, 2.0, z + 0.06); for (const k of [-0.2, 0.15]) box(g, lead, 0.62, 0.035, 0.05, x, 2.0 + k, z + 0.06); }
       lant.push([S.cx + dx + Math.sin(ry) * (d / 2 + 0.6), root.position.y + g.position.y + 2.1, S.cz + dz + Math.cos(ry) * (d / 2 + 0.6), 0xff6a30]); collRect(S.cx + dx, S.cz + dz, w, d, ry, 5); }
     // the Temple of the Unbound Flame: a shrine of the haven's own making
     { const dx = 0, dz = 12, g = S.part(dx, dz, PI); box(g, basalt, 9, 0.6, 7, 0, 0.3, 0); for (const [px, pz] of [[-3.6, -2.6], [3.6, -2.6], [-3.6, 2.6], [3.6, 2.6]]) { cyl(g, basaltL, 0.35, 0.4, 5, px, 2.8, pz, null, 8); cc(S.cx + dx - px, S.cz + dz - pz, 0.5); }
@@ -9513,7 +9533,7 @@ function districtPlan(o) {
   const { box, cyl, CONE, SPHL, basic, finish, glowCloud } = LND;
   const T = (c, g = G_CLOTH, o) => toon(c, g, o);
   const cc = (x, z, r, h = 5) => CITY_COLL.push({ x, z, r, h });
-  function collRect(x, z, w, d, ry, h = 6) { const n = Math.max(1, Math.round(Math.max(w, d) / Math.min(w, d))), rad = Math.min(w, d) / 2 + 0.1, along = w >= d, len = Math.max(w, d);
+  function collRect(x, z, w, d, ry, h = 6) { if (h > 2) CAMRECT.push([x, z, w / 2 + 0.25, d / 2 + 0.25, Math.cos(ry), Math.sin(ry), h, WH(x, z)]); const n = Math.max(1, Math.round(Math.max(w, d) / Math.min(w, d))), rad = Math.min(w, d) / 2 + 0.1, along = w >= d, len = Math.max(w, d);
     for (let i = 0; i < n; i++) { const u = (i + 0.5) / n - 0.5, lx = along ? u * len : 0, lz = along ? 0 : u * len; cc(x + Math.cos(ry) * lx + Math.sin(ry) * lz, z - Math.sin(ry) * lx + Math.cos(ry) * lz, rad * (n > 1 ? 1.08 : 1), h); } }
   const tri = (w, h) => { const sh = new THREE.Shape(); sh.moveTo(-w / 2, 0); sh.lineTo(w / 2, 0); sh.lineTo(0, h); sh.closePath(); return new THREE.ShapeGeometry(sh); };
   const glass = c => basic(c);
@@ -12572,6 +12592,16 @@ Fill target and detail with "" when not needed.`;
     }
     return node;
   };
+  // ---------- ORGANIZE: what you wear, then weapons, armour, potions and food, materials, the rest; the finest first. Once pressed, the pack keeps itself tidy ----------
+  const SLOTN = ['main', 'shield', 'head', 'chest', 'mail', 'arms', 'legs', 'feet', 'cape'];
+  const rank = it => { if (isEq(it)) return 0; const x = XITEMS[it.id] || {}; if (it.quest || it.id === 'key') return 6; if (it.cat === 'weapon') return 1; if (it.cat === 'armor' || it.slot) return 2; if (it.cat === 'mat') return 4; return it.use || x.use || /potion|bread|apple|cake|stew|ale|jerky/.test(it.id) ? 3 : 5; };
+  const slotN = it => { const i = SLOTN.indexOf(it.slot); return i < 0 ? 99 : i; };
+  function tidy() { const R = new Map(ITEMS.map(it => [it, rank(it)]));
+    ITEMS.sort((a, b) => R.get(a) - R.get(b) || slotN(a) - slotN(b) || (b.grade || 0) - (a.grade || 0) || (a.slot && b.slot ? worth(b) - worth(a) : 0) || String(a.icon || '').localeCompare(String(b.icon || '')) || String(a.name).localeCompare(String(b.name))); }
+  XI.tidy = tidy; let keep = false; try { keep = localStorage.getItem('brackenhold-tidy') === '1'; } catch (_) {}
+  { const b = document.createElement('button'); b.id = 'ivSort'; b.textContent = 'ORGANIZE'; b.title = 'Sort the pack by kind, finest first'; b.style.cssText = 'margin-left:auto;color:#ffd88a'; $i('ivTabs').appendChild(b);
+    b.onclick = e => { e.stopPropagation(); tidy(); keep = true; try { localStorage.setItem('brackenhold-tidy', '1'); } catch (_) {} $i('ivGrid').scrollTop = 0; invRender(); };
+    const _t2 = toggleInv; toggleInv = function (open) { const was = INV.open; _t2(open); if (INV.open && !was && keep) { tidy(); invRender(); } }; }
   window.INVX = { XI, worth, offer, drop, remove, restore, open: () => toggleInv(true), close: () => toggleInv(false), ITEMS, AREAS, npcRoot: (n) => npcRoot(n), openTalk: (n, nd) => openTalk(n, nd), game: () => GAME, area: () => AREA, setArea: (a, s) => setArea(a, s), MI: () => window.MINDS };
 })();
 
@@ -21606,7 +21636,7 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     for (const n of FA.clergy) tickClergy(n, dt, t);
     for (const k of FA.knights) tickKnight(k, dt, t);
     tickHunt(dt); tickBars(); keepLast();
-    flick += dt; for (const f of CH.fires) { const v = Math.sin(flick * 11 + f.seed) * 0.5 + Math.sin(flick * 23 + f.seed * 2) * 0.3; f.f.scale.set(1 + 0.1 * v, 1 + 0.22 * v, 1 + 0.1 * v); f.gl.material.opacity = 0.5 + 0.12 * v; } CH.light.intensity = 7 * (0.88 + 0.12 * Math.sin(flick * 13));
+    flick += dt; for (const f of CH.fires) { const v = fireV(flick, f.seed); f.f.scale.set(1 + 0.1 * v, 1 + 0.22 * v, 1 + 0.1 * v); f.gl.material.opacity = 0.5 + 0.12 * v; } CH.light.intensity = 7 * (0.88 + 0.12 * Math.sin(flick * 13));
     if (CH.sun) CH.sun.rotation.z += dt * 0.15;
     // townsfolk mutter as a necromancer passes with the dead in tow
     if (isNecro() && rnd() < dt * 0.5) { const sv = servants().length; if (sv || FA.inf >= 50) for (const m of MI.M) { if (m.gone || m.inside || d2(m.n.g.position, PL.pos) > 9) continue; MI.bark(m, 'dread2', sv ? ['Keep those things away from me!', 'Get them out of our town!', 'Dawnmother protect us…'] : ['That\'s the one. The necromancer.', 'Don\'t look at them. Just walk.'], 'warn', 50); if (sv && m.walker && !m.kid && rnd() < 0.3) { m.fear = Math.min(1, m.fear + 0.4); } break; } }
@@ -24283,7 +24313,7 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     weep: { name: 'Weepwood Hollow', x: 40, z: 141, r: 22, diff: 4, far: true },
     tarn: { name: 'Frostmere Tarn', x: -52, z: 153, r: 20, diff: 5, far: true },
     harrow: { name: 'the raiders\' grounds east of Harrowgate', x: 258, z: 34, r: 34, diff: 4, far: true },
-    orrin: { name: 'the Chapel of St. Orrin', x: 203, z: -80, r: 20, diff: 5, far: true },
+    orrin: { name: 'the Chapel of St. Orrin', x: 203, z: -80, r: 20, diff: 6, far: true },
     barrens: { name: 'Bonegnaw Camp, in the Howling Barrens', x: 300, z: -150, r: 34, diff: 5, far: true },
     scale: { name: 'the Scaleburrow Warrens', x: 392, z: 223, r: 32, diff: 3, far: true },
     nettle: { name: 'the Nettlefang Thickets', x: -397, z: -205, r: 34, diff: 3, far: true },
@@ -24294,9 +24324,9 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     if (b >= 0) { const i = AK.gAdd(Z.x, Z.z, 'z:' + id); AK.gLink(b, i); } } } catch (e) { console.warn('guild far nodes', e); }
   const WR = {
     spider: { zone: 'weep', n: [3, 5], pay: 15, xp: 46 }, wraith: { zone: 'tarn', n: [2, 4], pay: 19, xp: 52 }, raider: { zone: 'harrow', n: [3, 5], pay: 16, xp: 48 },
-    zealot: { zone: 'orrin', n: [2, 4], pay: 18, xp: 50 }, gnoll: { zone: 'barrens', n: [2, 4], pay: 18, xp: 54 }, kobold: { zone: 'scale', n: [3, 5], pay: 11, xp: 28 }, goblin_m: { zone: 'nettle', n: [3, 5], pay: 11, xp: 28 },
+    zealot: { zone: 'orrin', n: [2, 4], pay: 32, xp: 80 }, gnoll: { zone: 'barrens', n: [2, 4], pay: 18, xp: 54 }, kobold: { zone: 'scale', n: [3, 5], pay: 11, xp: 28 }, goblin_m: { zone: 'nettle', n: [3, 5], pay: 11, xp: 28 },
   };
-  const WB = { nethrys: { zone: 'weep', pay: 170 }, rimemother: { zone: 'tarn', pay: 190 }, gorvath: { zone: 'harrow', pay: 180 }, malveth: { zone: 'orrin', pay: 185 }, gnollord: { zone: 'barrens', pay: 150 } };
+  const WB = { nethrys: { zone: 'weep', pay: 170 }, rimemother: { zone: 'tarn', pay: 190 }, gorvath: { zone: 'harrow', pay: 180 }, malveth: { zone: 'orrin', pay: 320 }, gnollord: { zone: 'barrens', pay: 150 } };
 
   // ---------- who wants it done, and why (the words on the paper) ----------
   // each: [form, issuer, of, story(n) , title]
@@ -26333,7 +26363,7 @@ Acts you can take:\n${verbsFor(o).map(v => '- ' + v + ': ' + (EXT[v] ? EXT[v].he
     for (const s of list()) { if (!(s.stage === 2 || (s.ruined && s.smolder > 0))) continue; if (camera.position.distanceTo(_v.set(s.x, 3, s.z)) > 130) continue;
       if (s.ruined) s.smolder -= dt; s.sT = (s.sT || 0) - dt; if (s.sT <= 0) { s.sT = s.fire || s.ruined ? 0.3 : 0.9; const top = s.ruined ? 1.5 : s.h + (s.kind === 'house' ? 1.5 : 0); puff(s.x + (rnd() - 0.5) * 3, (s.kind === 'house' ? s.b.g.position.y || 0 : 0) + top, s.z + (rnd() - 0.5) * 3, { c: s.fire ? 0x3a3634 : 0x8a8480, life: 5, s0: 1.5, s1: 5, op: s.fire ? 0.55 : 0.35, vy: 1.3, vx: 0.3 }); }
       if (!s.ruined && rnd() < dt * 0.35) chunk(s.x + (rnd() - 0.5) * 4, s.h * 0.9, s.z + (rnd() - 0.5) * 4, s.kind === 'house' && !s.b.stone ? M.wood : CM.stone); }
-    for (const s of FLAMES) if (s.fl) s.fl.forEach((sp, i) => { const f = 0.75 + 0.25 * Math.sin(t * 13 + i * 2.1) + 0.15 * Math.sin(t * 29 + i); sp.scale.set(1.1 * f, 1.6 * f, 1); sp.material.opacity = 0.65 + 0.3 * Math.sin(t * 17 + i); });
+    for (const s of FLAMES) if (s.fl) s.fl.forEach((sp, i) => { const f = 0.9 + 0.1 * Math.sin(t * 2.3 + i * 2.1) + 0.05 * Math.sin(t * 4.3 + i); sp.scale.set(1.1 * f, 1.6 * f, 1); sp.material.opacity = 0.65 + 0.3 * Math.sin(t * 17 + i); });
     // the ram swings at its target; the catapult lobs stones
     for (const S of SG.sieges) if (S.vis) { const tg = S.tgt;
       if (S.ram) { S.ramT += dt; const k = (S.ramT % 2.4) / 2.4, sw = k < 0.75 ? -Math.sin(k / 0.75 * Math.PI / 2) * 0.9 : -0.9 + (k - 0.75) / 0.25 * 1.4; S.ram.userData.log.position.z = sw; S.ram.userData.log.rotation.x = 0;
@@ -26825,7 +26855,7 @@ Acts you can take:\n${verbsFor(o).map(v => '- ' + v + ': ' + (EXT[v] ? EXT[v].he
       const L = new THREE.PointLight(0xff9a40, 2.2, 14, 1.6); L.position.set(p[0], p[1] + 0.9, p[2]); g.add(L); CAMP.light = L; }
     g.updateMatrixWorld(true);
   }
-  setInterval(() => { if (CAMP.flame) { const t = performance.now() / 1000; CAMP.flame.scale.set(1 + Math.sin(t * 9) * 0.08, 1 + Math.sin(t * 13) * 0.15, 1); if (CAMP.light) CAMP.light.intensity = 2 + Math.sin(t * 11) * 0.35; CAMP.g.updateMatrixWorld(true); }
+  setInterval(() => { if (CAMP.flame) { const t = performance.now() / 1000; CAMP.flame.scale.set(1 + Math.sin(t * 2.1) * 0.03, 1 + Math.sin(t * 3.1) * 0.05, 1); if (CAMP.light) CAMP.light.intensity = 2 + Math.sin(t * 2.7) * 0.15; CAMP.g.updateMatrixWorld(true); }
     if (CAMP.g && Math.hypot(PL.pos.x - CAMP.x, PL.pos.z - CAMP.z) > 45 && AREA.name === 'city') { CAMP.g.parent && CAMP.g.parent.remove(CAMP.g); CAMP.g = null; CAMP.flame = null; CAMP.light = null; } }, 80);
 
   // the panel
@@ -30300,9 +30330,9 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     if (step > 0) { if (clear(nx, nz, y, h)) { P.x = nx; P.z = nz; stuckT = 0; }
       else if (clear(nx, P.z, y, h)) { P.x = nx; MT.spd *= 0.92; } else if (clear(P.x, nz, y, h)) { P.z = nz; MT.spd *= 0.92; }
       else { stuckT += dt; MT.spd = Math.min(MT.spd, 0.8); if (stuckT > 0.25 && MT.spd > 0) MT.spd = 0; } }
-    P.y = gnd(P.x, P.z); h.root.rotation.y = y;
-    const fz = Math.sin(y), fc = Math.cos(y), gF = gnd(P.x + fz * 1.1, P.z + fc * 1.1), gB = gnd(P.x - fz * 1.0, P.z - fc * 1.0);
-    h.root.rotation.x += (Math.atan2(gB - gF, 2.1) * 0.8 - h.root.rotation.x) * Math.min(1, dt * 6);
+    { const g = gnd(P.x, P.z), e = g - P.y; if (Math.abs(e) > 0.9 || !MT.vy && MT.vy !== 0) { P.y = g; MT.vy = 0; } else { const s = Math.min(dt, 0.033); MT.vy += 196 * e * s; P.y += (MT.vy + 28 * e) * s; if (Math.abs(g - P.y) > 0.22) { P.y = g - Math.sign(g - P.y) * 0.22; } MT.vy *= 0.98; } } h.root.rotation.y = y;
+    const fz = Math.sin(y), fc = Math.cos(y), gF = gnd(P.x + fz * 1.5, P.z + fc * 1.5), gB = gnd(P.x - fz * 1.4, P.z - fc * 1.4);
+    h.root.rotation.x += (Math.atan2(gB - gF, 2.9) * 0.8 - h.root.rotation.x) * Math.min(1, dt * 4);
     animRidden(h, dt, MT.spd, turn / Math.max(dt, 1e-4));
     clops(dt, h, MT.spd);
   }
@@ -30447,8 +30477,21 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
       const P = MT.h.root.position; PL.pos.set(P.x, 0, P.z); PL.yaw = MT.yaw;
       PL.vel.set(0, 0, 0); PL.speed = 0; PL.speedN = 0; PL.moveBlend = 0; PL.attack = null; PL.queued = null; PL.block = false; PL.air = false; PL.jy = 0; PL.jv = 0; PL.crouch = false; PL.cr = 0; PL.tuck = 0; }; }
   { const _ub = updateBody; updateBody = function (dt, time) { _ub(dt, time); if (MT.riding) { try { ridePose(dt, time); } catch (e) { if (!MT.err2) { MT.err2 = e; console.error('ride pose', e); } } } }; }
-  { const _uc = updateCamera; updateCamera = function (dt) { if (!MT.riding) return _uc(dt); const head = W.neck.getWorldPosition(new V3()); head.y += 0.12; const g = groundAt(PL.pos.x, PL.pos.z), jy = PL.jy, cr = CUR.crouch;
-      CUR.crouch = 0; PL.jy = 2 * (head.y - 1.3 - g); cam.target.copy(head); const d0 = cam.dist; cam.dist = d0 * (1.35 + 0.15 * (MT.h.gal || 0)); try { _uc(dt); } finally { cam.dist = d0; PL.jy = jy; CUR.crouch = cr; } }; }
+  // the view follows the line the horse travels, not the rider's bobbing head: it glides over bumps, and lifts early when the hill behind is in the way
+  { const _uc = updateCamera, _hd = new V3(), V = { on: false, y: 0, vy: 0, up: 2.2, lift: 0 };
+    const gh = (x, z) => window.LND && LND.hAt ? LND.hAt(x, z) : gnd(x, z);
+    updateCamera = function (dt) { if (!MT.riding || !MT.h) { V.on = false; return _uc(dt); }
+      const P = MT.h.root.position, head = W.neck.getWorldPosition(_hd), up = head.y + 0.12 - P.y, s = Math.min(dt, 0.05);
+      if (!V.on || Math.hypot(P.x - V.x, P.z - V.z) > 8) { V.on = true; V.y = P.y; V.vy = 0; V.up = up; V.lift = 0; }
+      V.x = P.x; V.z = P.z; V.up += (up - V.up) * Math.min(1, dt * 1.2);
+      { let n = 4; const q = s / n; while (n--) { const e = P.y - V.y; V.vy += 20 * e * q; V.y += (V.vy + 9 * e) * q; } }   // keeps up on a long slope without lag, and takes the bumps out
+      if (Math.abs(P.y - V.y) > 1.2) { V.y = P.y - Math.sign(P.y - V.y) * 1.2; }
+      const ty = V.y + V.up, d0 = cam.dist, p0 = cam.pitch, jy = PL.jy, cr = CUR.crouch, dist = d0 * (1.35 + 0.15 * (MT.h.gal || 0));
+      let need = 0; const cp = Math.cos(p0), sp = Math.sin(p0);
+      for (const k of [0.45, 0.7, 0.9, 1.1]) { const r = dist * k, e = gh(P.x + Math.sin(cam.yaw) * cp * r, P.z + Math.cos(cam.yaw) * cp * r) + 0.75 - (ty + sp * r); if (e > 0) need = Math.max(need, Math.atan2(e, r)); }
+      V.lift += (Math.min(0.9, need) - V.lift) * (1 - Math.exp(-dt * (need > V.lift ? 5 : 1.4)));
+      CUR.crouch = 0; PL.jy = 2 * (ty - 1.3 - groundAt(PL.pos.x, PL.pos.z)); cam.target.set(PL.pos.x, ty, PL.pos.z); cam.dist = dist; cam.pitch = Math.min(1.35, p0 + V.lift);
+      try { _uc(dt); } finally { cam.dist = d0; cam.pitch = p0; PL.jy = jy; CUR.crouch = cr; } }; }
   { const _cp = collidePlayer; collidePlayer = function () { _cp(); if (MT.riding || AREA !== AREAS.city) return;
       for (const id in MT.horses) { const h = MT.horses[id]; if (!h.root.visible) continue; const H = h.root.position; if (Math.abs(H.x - PL.pos.x) + Math.abs(H.z - PL.pos.z) > 4) continue;
         const hy = h.root.rotation.y, hx = Math.sin(hy), hz = Math.cos(hy), dx = PL.pos.x - H.x, dz = PL.pos.z - H.z, lz = dx * hx + dz * hz, lx = dx * hz - dz * hx, pr = 0.3;
@@ -32890,7 +32933,7 @@ window.SCULPT = (() => {
     const t = nowS(); nt -= dt; if (nt <= 0) { nt = 0.4; tend(); const d = AREA.name === 'city' ? Math.hypot(PL.pos.x - CX, PL.pos.z - CZ) : 1e9; for (const S of NX.shops) S.G.visible = d < 150; NX.near = d < 70; }
     if (NX.handMsg && t > NX.handT) { NX.handMsg = false; if (necro()) toast('The Long Hand lets go. Your hold on the dead is your own again.'); }
     if (t < NX.doorT) for (const k in CS.cd) if (CS.cd[k] > 0) CS.cd[k] = Math.max(0, CS.cd[k] - dt * 0.5);
-    if (NX.near) { for (const S of NX.shops) { const n = S.n; if (n.g.visible && n.mode === 'stand') n.g.position.y = S.y; for (const q of S.live) { if (q.l) q.l.intensity = q.i * (0.88 + 0.08 * Math.sin(t * 8 + q.s) + 0.05 * Math.sin(t * 21 + q.s)); if (q.B) { q.B.spine.rotation.set(0.12 + 0.04 * Math.sin(t * 0.9 + q.s), 0.12 * Math.sin(t * 0.45 + q.s), 0.04 * Math.sin(t * 0.7 + q.s)); q.B.neck.rotation.set(0.1 + 0.08 * Math.sin(t * 0.6 + q.s), 0.4 * Math.sin(t * 0.33 + q.s), 0.12 * Math.sin(t * 0.5)); } } }
+    if (NX.near) { for (const S of NX.shops) { const n = S.n; if (n.g.visible && n.mode === 'stand') n.g.position.y = S.y; for (const q of S.live) { if (q.l) q.l.intensity = q.i * (0.88 + 0.06 * Math.sin(t * 2.3 + q.s) + 0.03 * Math.sin(t * 4.7 + q.s)); if (q.B) { q.B.spine.rotation.set(0.12 + 0.04 * Math.sin(t * 0.9 + q.s), 0.12 * Math.sin(t * 0.45 + q.s), 0.04 * Math.sin(t * 0.7 + q.s)); q.B.neck.rotation.set(0.1 + 0.08 * Math.sin(t * 0.6 + q.s), 0.4 * Math.sin(t * 0.33 + q.s), 0.12 * Math.sin(t * 0.5)); } } }
       const [x, y, z] = STILL.caul; for (const q of STEAM) { const u = (t * 0.28 + q[1]) % 1; q[0].position.set(x + Math.sin(u * 6 + q[1] * 20) * 0.12, y + u * 1.3, z + Math.cos(u * 5 + q[1] * 9) * 0.1); q[0].scale.setScalar(0.25 + u * 0.7); q[0].material.opacity = 0.2 * Math.sin(u * PI); } }
   } catch (e) { if (!NX.err) { NX.err = e; console.error('night market', e); } } return r; };
 
@@ -33517,11 +33560,11 @@ window.SCULPT = (() => {
 { try {
   const FM = window.FLAMES3D = { err: null, n: 0, on: true, list: [] };
   const uT = { value: 0 };
-  const NOISE = `float h1(vec2 p){p=fract(p*vec2(127.31,311.73));p+=dot(p,p+34.23);return fract(p.x*p.y);}
+  const NOISE = `float h1(vec2 p){p=mod(p,vec2(289.));p=fract(p*vec2(127.31,311.73));p+=dot(p,p+34.23);return fract(p.x*p.y);}
     float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
     float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vn(p);p=mat2(1.6,1.2,-1.2,1.6)*p+7.3;a*=.5;}return s;}`;
-  const VERT = `varying vec2 vP; flat varying float vSeed; flat varying float vH; uniform float uR, uB, uLean;
-    void main(){ vP=uv; vec3 c=modelMatrix[3].xyz; float sx=length(modelMatrix[0].xyz), sy=length(modelMatrix[1].xyz); vSeed=fract(dot(c,vec3(1.37,.73,2.11)))*40.; vH=sy*uB;
+  const VERT = `varying vec2 vP; flat varying float vSeed; flat varying float vH; uniform float uR, uB, uLean, uSeed;
+    void main(){ vP=uv; vec3 c=modelMatrix[3].xyz; float sx=length(modelMatrix[0].xyz), sy=length(modelMatrix[1].xyz); vSeed=uSeed; vH=uB;
       vec3 foot=c-vec3(0.,sy*uR,0.); vec3 to=cameraPosition-foot; vec3 right=normalize(vec3(to.z,0.,-to.x)+vec3(1e-4,0.,0.));
       vec3 cu=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]); vec3 up=normalize(mix(vec3(0.,1.,0.),cu,.3));
       vec3 w=foot+right*position.x*sx+up*position.y*sy+normalize(to)*abs(uLean)*sx; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`;
@@ -33533,29 +33576,31 @@ window.SCULPT = (() => {
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;
+  // One steady body of fire: broad and bright at the foot, narrowing to a few soft tongues that lean and stretch as the hot gas climbs.
+  // The pace never depends on anything that moves, or the whole flame would jump about.
   const FIRE = HEAD + `
-  void main(){ float x=vP.x*2.-1., y=vP.y, t=uT*(.85+.35/(.35+vH)) + vSeed;
-    float sway=(fbm(vec2(t*.7,vSeed))-.5)*.5; x-=sway*y*y;
-    vec2 q=vec2(x*1.25,y*2.1-t*1.35);
-    float n1=fbm(q*1.5+vSeed), n2=fbm(vec2(x*3.1+vSeed,y*3.6-t*2.5)+n1*1.3);
-    float bend=(n1-.5)*1.25+(n2-.5)*.45; float X=x+bend*smoothstep(.02,.75,y)*.78;
-    // five tongues rising and falling out of step, melted into one body
-    float acc=0.; for(int i=0;i<5;i++){ float k=float(i)-2.; float ht=.46+.46*vn(vec2(t*1.35+k*5.7,vSeed+k))-abs(k)*.1; float yy=y/ht; float cx=k*.21*(1.-yy*.35)+(vn(vec2(t*1.1-k*3.,vSeed+20.))-.5)*.3*yy; float w=.27*pow(max(.0001,1.-yy),.72)*(.72+.45*smoothstep(0.,.25,yy)); float b=yy>1.?-2.:max(-2.,1.-abs(X-cx)/w); acc+=exp(b*3.2); }
-    float body=log(acc)/3.2-.22;
-    float heat=smoothstep(-.15,.85,body); heat-=(1.-n2)*smoothstep(.05,.8,y)*.95; heat-=smoothstep(.5,1.,y)*.3; heat*=smoothstep(0.,.17,y+(n1-.5)*.16-abs(x)*.05);
-    heat=clamp(heat*1.2,0.,1.);
-    // folds of hotter and cooler gas inside the body, the hottest low in the middle
-    float fold=fbm(vec2(X*4.2-vSeed,y*3.2-t*2.1)+n1*1.6); float hx=heat*(.38+.8*fold)*(1.12-y*.45)+.22*heat*smoothstep(.5,.0,abs(x))*smoothstep(.55,.12,y);
-    vec3 col=ramp(hx)*smoothstep(.0,.2,heat); float a=smoothstep(.06,.6,heat)*.8;
-    // loose licks torn off the top
-    float lick=smoothstep(.6,.78,fbm(vec2(x*3.4+vSeed,y*3.0-t*1.9)))*smoothstep(.34,.5,y)*smoothstep(.84,.55,y)*smoothstep(.42,.1,abs(x+bend*.5)); col+=ramp(.38)*lick*.85; a=max(a,lick*.3);
-    // sparks
-    float asp=.55; for(int i=0;i<5;i++){ float k=float(i), sp=.34+.22*h1(vec2(k,vSeed)), l=fract(t*sp*.55+h1(vec2(k*3.1,vSeed))), id=floor(t*sp*.55+h1(vec2(k*3.1,vSeed))); float ex=(h1(vec2(id,k))-.5)*.7+sin(l*8.+k*2.)*.14*l, ey=.14+l*.84; vec2 d=vec2((x-ex)*asp,(y-ey)); float r=length(d*vec2(1.,.8)); float g=smoothstep(.016,.002,r)*(1.-l)*step(.34,h1(vec2(id*1.7,k+4.))); col+=ramp(.72-l*.35)*g*1.5; a=max(a,g*.6); }
-    // gone before the edge of the card
-    float e=smoothstep(1.,.82,abs(vP.x*2.-1.))*smoothstep(1.,.9,y); col*=e; a*=e;
+  void main(){ float x=vP.x*2.-1., y=vP.y, t=uT*clamp(.95/sqrt(max(vH,.25)),.75,1.35)+vSeed*3.;
+    float up=smoothstep(.04,.9,y);
+    float lean=(vn(vec2(t*.35,vSeed))-.5)*.34+(vn(vec2(t*.8,vSeed+9.))-.5)*.1;
+    float curl=(fbm(vec2(x*.8+vSeed,y*1.35-t*.75))-.47)*.95+(fbm(vec2(x*2.1-vSeed,y*2.6-t*1.35))-.47)*.34;
+    float X=x-lean*y*y-curl*up*.62;
+    // three tongues, slow to rise and slow to sink, melted into one: a narrow foot, a full belly, a long drawn-out tip
+    float acc=0.; for(int i=0;i<3;i++){ float k=float(i)-1.; float ht=(k==0.?.93:.64)+.2*(vn(vec2(t*.55+k*5.7,vSeed+k*3.))-.5); float yy=clamp(y/ht,0.,1.); float cx=k*.23*smoothstep(0.,.3,yy)*(1.-yy*.4);
+      float w=(k==0.?.62:.42)*pow(yy+.05,.42)*pow(1.-yy,1.15)*1.45; acc+=exp((y>=ht?-2.5:max(-2.5,1.-abs(X-cx)/max(w,.004)))*3.2); }
+    float body=log(acc)/3.2-.15;
+    float n=fbm(vec2(X*2.6+vSeed,y*1.7-t*1.2)+curl*.6), fine=fbm(vec2(X*6.-vSeed,y*3.4-t*1.9)+n);
+    float heat=body*.95+(n-.5)*(.35+1.5*up)+(fine-.5)*.55*up-.2*up; heat=smoothstep(.02,.95,heat);
+    heat*=smoothstep(-.01,.16,y-x*x*.22);
+    float hx=heat*(.42+.5*n+.3*fine)*(1.12-.55*y)+.28*smoothstep(.35,.95,body)*smoothstep(.55,.08,y);
+    vec3 col=ramp(hx)*smoothstep(0.,.45,heat)*mix(1.,.82,up); float a=smoothstep(.1,.95,heat)*mix(.72,.35,up);
+    // a breath of warm light round it
+    float hd=length(vec2(x*.95,(y-.34)*1.5)); float glow=exp(-hd*hd*3.4)*.085; col+=ramp(.42)*glow;
+    // a few sparks, drifting up
+    for(int i=0;i<3;i++){ float k=float(i), q=t*(.16+.06*h1(vec2(k,7.)))+k*.37, l=fract(q), id=floor(q); float ex=(h1(vec2(id,k+floor(vSeed)))-.5)*.5+sin(l*5.+k*2.)*.1*l, ey=.2+l*.75; float r=length(vec2((x-ex)*.55,y-ey)); float g=smoothstep(.011,.002,r)*smoothstep(0.,.1,l)*(1.-l)*step(.5,h1(vec2(id+3.,k+4.))); col+=ramp(.7-l*.3)*g; a=max(a,g*.5); }
+    float e=smoothstep(1.,.75,abs(x))*smoothstep(1.,.85,y)*smoothstep(0.,.05,y); col*=e; a*=e;
     gl_FragColor=vec4(col*uA,a*uA);` + END;
   const CANDLE = HEAD + `
-  void main(){ float x=vP.x*2.-1., y=vP.y, t=uT+vSeed; float s=(vn(vec2(t*1.7,vSeed))-.5)*.55+(vn(vec2(t*6.,vSeed+3.))-.5)*.14; x-=s*y*y; float ht=.84+.1*vn(vec2(t*3.2,vSeed+8.)); float yy=y/ht;
+  void main(){ float x=vP.x*2.-1., y=vP.y, t=uT+vSeed; float s=(vn(vec2(t*.7,vSeed))-.5)*.3+(vn(vec2(t*2.2,vSeed+3.))-.5)*.06; x-=s*y*y; float ht=.86+.06*vn(vec2(t*1.1,vSeed+8.)); float yy=y/ht;
     float w=.4*pow(max(0.,sin(3.14159*pow(clamp(yy,0.,1.),.62))),.85)*(1.-.22*yy); float b=1.-abs(x)/max(w,.001); if(yy>=1.)b=-1.; float m=smoothstep(0.,.35,b);
     float core=smoothstep(.1,.85,b)*smoothstep(.08,.4,yy); vec3 col=mix(ramp(.6),mix(uC,vec3(2.3,1.7,.75),uWarm),core)*m; col=mix(col,mix(uC*.6,vec3(.1,.22,.9),uWarm)*m*.8,smoothstep(.24,.02,yy)*.85); // blue at the wick
     float a=m*.75*smoothstep(0.,.2,yy); float halo=exp(-dot(vec2(x*1.5,(y-.4)*2.4),vec2(x*1.5,(y-.4)*2.4))*2.6)*.16*smoothstep(1.,.6,abs(vP.x*2.-1.))*smoothstep(0.,.2,y)*smoothstep(1.,.8,y); col+=ramp(.45)*halo;
@@ -33563,12 +33608,12 @@ window.SCULPT = (() => {
   const COAL = HEAD + `
   void main(){ vec2 p=(vP*2.-1.); float r=length(p); vec2 q=p*3.2+vSeed; float n=fbm(q), cr=abs(fbm(q*1.5+4.)-.47)*6.; float pulse=.62+.38*vn(vec2(uT*.8+n*5.,vSeed)); float h=(smoothstep(1.3,.1,cr)*.8+n*.65)*pulse*smoothstep(1.05,.3,r); float a=smoothstep(1.,.78,r+(n-.5)*.35);
     vec3 col=mix(vec3(.018,.014,.012)*(.6+n),ramp(h*.95)*.8,smoothstep(.04,.42,h)); gl_FragColor=vec4(col*a*uA,a*uA);` + END;
-  const COALV = `varying vec2 vP; flat varying float vSeed; flat varying float vH; void main(){ vP=uv; vH=1.; vec3 c=modelMatrix[3].xyz; vSeed=fract(dot(c,vec3(1.37,.73,2.11)))*40.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`;
+  const COALV = `varying vec2 vP; flat varying float vSeed; flat varying float vH; uniform float uSeed; void main(){ vP=uv; vH=1.; vSeed=uSeed; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`;
   const col = new THREE.Color(), hsl = {};
   const mats = {}, geos = {};
   function matFor(kind, c, foot, ht, lean) { const k = [kind, c, foot, ht].join(); if (mats[k]) return mats[k]; col.setHex(c, THREE.SRGBColorSpace); col.getHSL(hsl); const warm = hsl.h > 0.015 && hsl.h < 0.17 ? 1 : 0;
     const sat = new THREE.Color().setHSL(hsl.h, Math.max(0.75, hsl.s), 0.5);
-    return mats[k] = new THREE.ShaderMaterial({ uniforms: { uT, uA: { value: 1 }, uC: { value: sat }, uWarm: { value: warm }, uR: { value: foot }, uB: { value: ht }, uLean: { value: lean } }, vertexShader: kind === 'coal' ? COALV : VERT, fragmentShader: kind === 'coal' ? COAL : kind === 'candle' ? CANDLE : FIRE,
+    return mats[k] = new THREE.ShaderMaterial({ uniforms: { uT, uA: { value: 1 }, uC: { value: sat }, uWarm: { value: warm }, uR: { value: foot }, uB: { value: ht }, uLean: { value: lean }, uSeed: { value: 0 } }, vertexShader: kind === 'coal' ? COALV : VERT, fragmentShader: kind === 'coal' ? COAL : kind === 'candle' ? CANDLE : FIRE,
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendEquation: THREE.AddEquation }); }
   function card(w, h) { const k = w.toFixed(3) + '_' + h.toFixed(3); if (geos[k]) return geos[k]; const g = new THREE.PlaneGeometry(w, h); g.translate(0, h / 2, 0); const R = Math.hypot(w, h) * 1.3; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), R); g.computeBoundingSphere = () => {}; return geos[k] = g; }
   const sc = new THREE.Vector3(), LIVE = new WeakMap();
@@ -33579,9 +33624,9 @@ window.SCULPT = (() => {
   function kindle(o) { const p = o.geometry.parameters, ball = o.geometry.type === 'SphereGeometry', r = p.radius, h = ball ? r * 2.6 : p.height, hex = o.material.color.getHex(), [R, H] = size(o); o.getWorldScale(sc); const candle = H < 0.13, src = o.material; o.userData.fire3d = candle ? 1 : 2;
     const w = candle ? r * 5.2 : r * 3.9, ht = candle ? h * 1.75 : h * 1.75, foot = h / 2 + (candle ? h * 0.1 : h * 0.06);
     o.geometry = card(w, ht); o.material = matFor(candle ? 'candle' : 'fire', hex, foot, ht, candle ? 0 : r * 1.15); o.castShadow = false; o.receiveShadow = false; o.renderOrder = 4; o.raycast = () => {}; o.userData.noOutline = o.userData.noGhost = true;
-    const fades = src.transparent && src.opacity < 0.5; if (fades) o.onBeforeRender = () => { o.material.uniforms.uA.value = Math.min(1, src.opacity * 1.6); o.material.uniformsNeedUpdate = true; }; else o.onBeforeRender = () => { if (o.material.uniforms.uA.value !== 1) { o.material.uniforms.uA.value = 1; } o.material.uniformsNeedUpdate = true; };
+    const seed = (o.id * 7.31) % 40, fades = src.transparent && src.opacity < 0.5; if (fades) o.onBeforeRender = () => { o.material.uniforms.uSeed.value = seed; o.material.uniforms.uA.value = Math.min(1, src.opacity * 1.6); o.material.uniformsNeedUpdate = true; }; else o.onBeforeRender = () => { o.material.uniforms.uSeed.value = seed; if (o.material.uniforms.uA.value !== 1) { o.material.uniforms.uA.value = 1; } o.material.uniformsNeedUpdate = true; };
     // coals underneath, left out of the breathing scale of the flame itself
-    if (!candle && !fades && R > 0.15 && o.parent) { const c = new THREE.Mesh(new THREE.SphereGeometry(R * 1.12, 18, 6, 0, Math.PI * 2, 0, Math.PI / 2), matFor('coal', hex, 0, 1, 0)); const uv = c.geometry.attributes.uv, ps = c.geometry.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, ps.getX(i) / (R * 2.24) + 0.5, ps.getZ(i) / (R * 2.24) + 0.5); c.scale.y = 0.2; c.position.copy(o.position); c.position.y -= H / 2 - 0.01; c.userData.noOutline = c.userData.noGhost = c.userData.fire3d = true; c.raycast = () => {}; c.renderOrder = 3; o.parent.add(c); c.updateMatrixWorld(true); }
+    if (!candle && !fades && R > 0.15 && o.parent) { const c = new THREE.Mesh(new THREE.SphereGeometry(R * 1.12, 18, 6, 0, Math.PI * 2, 0, Math.PI / 2), matFor('coal', hex, 0, 1, 0)); const uv = c.geometry.attributes.uv, ps = c.geometry.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, ps.getX(i) / (R * 2.24) + 0.5, ps.getZ(i) / (R * 2.24) + 0.5); c.scale.y = 0.2; c.position.copy(o.position); c.position.y -= H / 2 - 0.01; c.userData.noOutline = c.userData.noGhost = c.userData.fire3d = true; c.raycast = () => {}; c.onBeforeRender = () => { c.material.uniforms.uSeed.value = seed; c.material.uniformsNeedUpdate = true; }; c.renderOrder = 3; o.parent.add(c); c.updateMatrixWorld(true); }
     FM.n++; }
   // light every flame under a group; the small bright inner cone of a pair is put out, the fire has its own heart now
   FM.fix = function (root) { if (!root || !FM.on) return 0; const L = []; root.traverse(o => { if (isFlame(o)) L.push(o); }); const drop = new Set();
@@ -34299,32 +34344,32 @@ window.SCULPT = (() => {
   };
 })();
 
-// ================= THE EMBER FOCUS: a small living star over the mage's open palm =================
+// ================= THE EMBER FOCUS: a small living star over the mage's open palm, or a ball of green soul-fire over the necromancer's =================
 // Molten core, corona, three turning bands of runes, orbiting shards and embers drawn up out of the hand. It flares when you cast and
 // takes the colour of the last spell; when there is nothing to fight it burns out in the palm (it is never hung on the back).
 // Handle: window.EMBER { g, k, flare, col, force }
 (function () {
   const K = window.CLASSX && CLASSX.K; if (!K || typeof updateBody !== 'function') return;
   const V3 = THREE.Vector3, C = THREE.Color, sc = v => Math.max(0, Math.min(1, v)), ADD = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide };
-  const FIRE = new C(0xff7a1e), g = new THREE.Group(); g.visible = false; scene.add(g);
+  const FIRE = new C(0xff7a1e), SOUL = new C(0x3cff4a), HOTF = new C(1, 0.9, 0.6), HOTS = new C(0.82, 1, 0.72), g = new THREE.Group(); g.visible = false; scene.add(g);
   const E = window.EMBER = { g, k: 0, flare: 0, col: FIRE.clone(), force: null };
-  const U = { uT: { value: 0 }, uF: { value: 0 }, uK: { value: 0 }, uC: { value: E.col } };
+  const U = { uT: { value: 0 }, uF: { value: 0 }, uK: { value: 0 }, uC: { value: E.col }, uH: { value: HOTF } };
   const raw = o => { o.userData.noOutline = o.userData.noBake = o.userData.noGhost = true; o.raycast = () => {}; o.frustumCulled = false; o.castShadow = o.receiveShadow = false; g.add(o); return o; };
   const NOISE = `float h3(vec3 p){p=fract(p*.3183099+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
     float n3(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
     float fb(vec3 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*n3(p);p=p*2.03+7.1;a*=.5;}return s;}`;
-  const sh = (vs, fs, o) => new THREE.ShaderMaterial(Object.assign({ uniforms: U, vertexShader: 'uniform float uT,uF,uK; uniform vec3 uC;' + vs, fragmentShader: 'uniform float uT,uF,uK; uniform vec3 uC;' + fs }, o || {}));
+  const sh = (vs, fs, o) => new THREE.ShaderMaterial(Object.assign({ uniforms: U, vertexShader: 'uniform float uT,uF,uK; uniform vec3 uC,uH;' + vs, fragmentShader: 'uniform float uT,uF,uK; uniform vec3 uC,uH;' + fs }, o || {}));
 
   // the core: dark crust, rivers of light running between the plates, a hot rim
   const core = raw(new THREE.Mesh(new THREE.IcosahedronGeometry(0.088, 12), sh(NOISE + `varying vec3 vP,vN,vV; void main(){ vP=normalize(position); float d=fb(vP*2.6+vec3(0.,-uT*.7,uT*.3)); vec3 p=position*(1.+(d-.45)*.3*(1.+uF)); vec4 m=modelViewMatrix*vec4(p,1.); vN=normalize(normalMatrix*vP); vV=normalize(-m.xyz); gl_Position=projectionMatrix*m; }`,
     NOISE + `varying vec3 vP,vN,vV; void main(){ vec3 q=vP*2.4+vec3(uT*.12,-uT*.5,0.); vec3 w=vec3(fb(q+uT*.2),fb(q+5.2),fb(q+9.7)); float a=fb(q+2.4*w); float vein=pow(1.-abs(a*2.-1.),5.); float heat=smoothstep(.25,.75,w.x)*.45+vein*1.25+uF*.5;
-      float rim=pow(1.-max(0.,dot(vN,vV)),2.4); vec3 c=mix(uC*.07,uC*.95,smoothstep(.1,.75,heat)); c=mix(c,mix(uC,vec3(1.,.93,.72),.75),smoothstep(.8,1.5,heat)); c+=uC*rim*(.9+.6*uF); gl_FragColor=vec4(c,1.);
+      float rim=pow(1.-max(0.,dot(vN,vV)),2.4); vec3 c=mix(uC*.07,uC*.95,smoothstep(.1,.75,heat)); c=mix(c,mix(uC,uH,.75),smoothstep(.8,1.5,heat)); c+=uC*rim*(.9+.6*uF); gl_FragColor=vec4(c,1.);
       #include <colorspace_fragment>
       }`)));
   // the corona, always turned to the eye: licking tongues and a soft halo
   const cor = raw(new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.72), sh(`varying vec2 v; void main(){ v=uv*2.-1.; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
     NOISE + `varying vec2 v; void main(){ float r=length(v); vec2 d=v/max(r,.001); float f=fb(vec3(d*2.2,r*3.2-uT*1.5))+.35*n3(vec3(d*6.,r*7.-uT*3.)); float reach=.27+f*.3*(.7+uF*.8)+v.y*.1; float fl=smoothstep(reach,.2,r)*smoothstep(.16,.27,r); float halo=exp(-r*r*7.)*.34*(1.+uF);
-      float ray=pow(max(0.,n3(vec3(atan(v.y,v.x)*4.,uT*.5,3.))-.45),2.)*exp(-r*3.2)*2.2; float edge=smoothstep(1.,.7,r); vec3 c=mix(uC,vec3(1.,.86,.55),.45*fl)*fl*.9+uC*(halo+ray); gl_FragColor=vec4(c*edge*uK,1.);
+      float ray=pow(max(0.,n3(vec3(atan(v.y,v.x)*4.,uT*.5,3.))-.45),2.)*exp(-r*3.2)*2.2; float edge=smoothstep(1.,.7,r); vec3 c=mix(uC,uH,.45*fl)*fl*.9+uC*(halo+ray); gl_FragColor=vec4(c*edge*uK,1.);
       #include <colorspace_fragment>
       }`, ADD)));
   // three bands of runes, turning inside one another
@@ -34340,7 +34385,7 @@ window.SCULPT = (() => {
   { const N = 130, geo = new THREE.BufferGeometry(), a = new Float32Array(N * 3), b = new Float32Array(N * 2); for (let i = 0; i < N; i++) { a.set([Math.random(), Math.random(), Math.random()], i * 3); b.set([i / N, i < 88 ? 0 : 1], i * 2); } geo.setAttribute('position', new THREE.BufferAttribute(a, 3)); geo.setAttribute('aS', new THREE.BufferAttribute(b, 2));
     E.emb = raw(new THREE.Points(geo, sh(`attribute vec2 aS; varying float vA; void main(){ float u=fract(position.x+uT*(.22+.3*position.y)); vec3 p; float an=position.z*6.283; if(aS.y<.5){ float r=mix(.36,.07,u*u); an+=u*7.+uT*.6; float y=(position.y-.5)*1.7; p=vec3(cos(an)*r,y*r*.9+.1*sin(u*5.+position.z*9.)*r,sin(an)*r); vA=sin(u*3.1416); }
         else { float r=.05*sin(u*3.1416)+.012; an+=u*9.; p=vec3(cos(an)*r,mix(-.21,-.03,u),sin(an)*r); vA=sin(u*3.1416)*1.2; } p*=1.+uF*.7*(1.-u); vec4 m=modelViewMatrix*vec4(p,1.); gl_Position=projectionMatrix*m; gl_PointSize=(6.+16.*fract(position.x*7.3))*(1.+uF*.6)/max(.4,-m.z)*1.15; }`,
-      `varying float vA; void main(){ float r=length(gl_PointCoord-.5)*2.; float a=exp(-r*r*4.)*vA*uK; gl_FragColor=vec4(mix(uC,vec3(1.,.9,.65),exp(-r*r*14.))*a,1.);
+      `varying float vA; void main(){ float r=length(gl_PointCoord-.5)*2.; float a=exp(-r*r*4.)*vA*uK; gl_FragColor=vec4(mix(uC,uH,exp(-r*r*14.))*a,1.);
       #include <colorspace_fragment>
       }`, ADD))); }
 
@@ -34349,9 +34394,10 @@ window.SCULPT = (() => {
   let t0 = performance.now() / 1000, lit = false, fresh = true, tint = 0, lightT = 0, mine = false, L = null, seen = new WeakSet(), was = false;
   const focus = () => SHIELDS.find(s => s.userData.ember), tagged = () => { if (!focus()) for (const s of SHIELDS) if (s.visible && STATE.shield === 'focus') s.userData.ember = true; return focus(); };
   function tick() {
-    const t = performance.now() / 1000, dt = Math.min(0.06, t - t0); t0 = t; const sg = STATE.shield === 'focus' ? tagged() : null;
-    const shown = !!sg && sg.visible && W.root.visible; if (sg) for (const c of sg.children) c.visible = false;
-    const fight = shown && !(window.RIDE && RIDE.on) && !(window.MOUNT && MOUNT.riding) && !(window.TRAV && TRAV.off) && (E.force != null ? E.force : (PL.sheath || 0) < 0.4 || (K.CS.menu && K.CS.cls === 'mage'));
+    const t = performance.now() / 1000, dt = Math.min(0.06, t - t0); t0 = t; const soul = K.CS.cls === 'necro', hand = STATE.shield, bare = soul && (!hand || hand === 'none' || hand === 'off'); U.uH.value = soul ? HOTS : HOTF;
+    const sg = hand === 'focus' ? tagged() : soul && hand === 'skull' ? skullOf() : null;
+    const shown = (sg ? sg.visible : bare && !!K.CS.menu === false) && W.root.visible; if (sg) for (const c of sg.children) c.visible = false;
+    const fight = shown && !(window.RIDE && RIDE.on) && !(window.MOUNT && MOUNT.riding) && !(window.TRAV && TRAV.off) && (E.force != null ? E.force : (PL.sheath || 0) < 0.4 || (K.CS.menu && (K.CS.cls === 'mage' || soul)));
     if (fight !== lit) { lit = fight; if (shown && E.k > (fight ? -1 : 0.3)) { for (let i = 0; i < 9; i++) K.puff(fresh ? W.root.position : pos, { c: E.col.getHex(), s0: 0.09, s1: 0.01, life: 0.5, v: new V3((Math.random() - 0.5) * 1.2, Math.random() * 1.1, (Math.random() - 0.5) * 1.2) }); } if (fight) E.flare = Math.max(E.flare, 0.8); }
     E.k += ((fight ? 1 : 0) - E.k) * (1 - Math.exp(-dt * (fight ? 5 : 7))); E.flare = Math.max(0, E.flare - dt * 1.9);
     // the hand: open, palm up, under the fire
@@ -34360,12 +34406,12 @@ window.SCULPT = (() => {
     W.fa[1].updateWorldMatrix(true, false); const me = W.fa[1].matrixWorld.elements; _x.set(-me[4], -me[5], -me[6]).normalize();
     const f0 = W.fist[1].find(q => q.visible) || W.fist[1][0];
     if (mine) { const ax = _d.copy(_x); _x.y *= 0.35; _x.normalize(); _z.set(0, 1, 0).addScaledVector(_x, -_x.y).normalize(); _y.crossVectors(_z, _x).normalize(); _q.setFromRotationMatrix(_m.makeBasis(_x, _y, _z)); for (const q of W.fist[1]) { if (!q.userData.openM) continue; q.userData.openM.scale.z = 1; q.quaternion.copy(_q); const z = q.scale.x * (q === W.fist[1][0] ? 1.08 : 1); q.position.sub(_y.set(-0.05, 0, -0.025).multiplyScalar(z).applyQuaternion(_q).addScaledVector(ax, 0.05 * z)); } }
-    const hs = sg.scale.x || 1; want.copy(f0.position).addScaledVector(_x, 0.035 * hs); want.y += (0.235 + 0.014 * Math.sin(t * 2.1)) * hs;
+    const hs = sg && sg.scale.x || 1; want.copy(f0.position).addScaledVector(_x, 0.035 * hs); want.y += (0.235 + 0.014 * Math.sin(t * 2.1)) * hs;
     if (fresh || pos.distanceTo(want) > 1.5) pos.copy(want); else pos.lerp(want, 1 - Math.exp(-dt * 16)); fresh = false;
     // a spell leaves the hand: flare, and take its colour
     for (const p of CLASSX.PROJ || []) if (!p.owner && !seen.has(p)) { seen.add(p); if (p.enemy || p.foe) continue; E.flare = 1; const c = p.lightC || p.glowC; if (c) { _c.set(c); tint = 5; E.to = _c.clone(); } }
     const casting = !!(PL.attack && PL.attack.def && PL.attack.def.cast); if (casting && !was) E.flare = Math.max(E.flare, 0.7); was = casting;
-    tint -= dt; E.col.lerp(tint > 0 && E.to ? E.to : FIRE, 1 - Math.exp(-dt * (tint > 0 ? 9 : 1.5)));
+    tint -= dt; E.col.lerp(tint > 0 && E.to ? E.to : soul ? SOUL : FIRE, 1 - Math.exp(-dt * (tint > 0 ? 9 : 1.5)));
     const pop = lit ? sc(E.k) * (1 + 0.35 * Math.sin(Math.PI * sc(E.k))) : sc(E.k); g.visible = true; g.position.copy(pos); g.scale.setScalar(Math.max(0.001, pop) * hs); g.updateMatrixWorld();
     U.uT.value = t % 1000; U.uF.value = E.flare; U.uK.value = sc(E.k); core.rotation.y = t * 0.5; cor.quaternion.copy(camera.quaternion);
     for (const b of bands) { b.m.rotation.y += b.sp * dt * (1 + 5 * E.flare); b.p.rotation.x = b.tilt + 0.28 * Math.sin(t * 0.7 + b.tilt * 3); b.p.rotation.z += b.sp * 0.25 * dt * (1 + 3 * E.flare); b.p.scale.setScalar(1 + 0.5 * E.flare * E.flare); b.m.material.color.copy(E.col).lerp(_c.set(0xfff0d0), 0.3 + 0.3 * E.flare); b.m.material.opacity = (0.9 + 0.1 * Math.sin(t * 3 + b.tilt * 5)) * sc(E.k); }
@@ -34374,7 +34420,8 @@ window.SCULPT = (() => {
     fol.pos.copy(pos); if (!L || (L.fol !== fol && (lightT -= dt) <= 0)) { lightT = 0.8; fol.dead = false; L = K.light(pos, E.col, 3.2, 5, 0.3, fol); } if (L && L.fol === fol) { L.L.color.copy(E.col); L.base = (3.2 + 6 * E.flare) * E.k; }
   }
   // the whispering skull goes back into the dark as well, instead of onto the back
-  function skull() { if (STATE.shield !== 'skull') return; const s = SHIELDS.find(q => q.userData.skull) || SHIELDS.find(q => q.visible); if (!s) return; s.userData.skull = true; const k = 1 - sc(((PL.sheath || 0) - 0.15) / 0.3); for (const c of s.children) { c.scale.setScalar(Math.max(0.001, k)); c.visible = k > 0.02; } }
+  function skullOf() { const s = SHIELDS.find(q => q.userData.skull) || SHIELDS.find(q => q.visible); if (s) s.userData.skull = true; return s; }
+  function skull() { if (STATE.shield !== 'skull' || K.CS.cls === 'necro') return; const s = skullOf(); if (!s) return; const k = 1 - sc(((PL.sheath || 0) - 0.15) / 0.3); for (const c of s.children) { c.scale.setScalar(Math.max(0.001, k)); c.visible = k > 0.02; } }
   const _ub = updateBody; updateBody = function () { const r = _ub.apply(this, arguments); try { tick(); skull(); } catch (e) { if (!E.err) { E.err = e; console.error('ember', e); } } return r; };
 })();
 
@@ -34661,7 +34708,7 @@ window.SCULPT = (() => {
     ST.position.set(PL.pos.x, hero.y, PL.pos.z); ST.rotation.y = y0; ST.visible = true; CR.ring.rotation.z = t * 0.06; CR.ring.material.opacity = 0.5 + 0.14 * Math.sin(t * 1.3); CR.dust.rotation.y = t * 0.03; CR.dust.position.y = Math.sin(t * 0.2) * 0.2;
     CR.rim.position.set(-1.6, 2.6, -2.4);
     for (const f of CR.fires) { const u = (t * 0.9 + f.k * 0.25 + f.i * 0.37) % 1; f.s.position.y = f.y + u * 0.75; const z = (1 - u) * 0.75 + 0.12; f.s.scale.set(z * 0.75, z * 1.15, 1); f.s.material.opacity = Math.sin(u * Math.PI) * 0.8; }
-    CR.lights.forEach((L, i) => L.intensity = 20 + 3 * Math.sin(t * 9 + i * 2) + 2 * Math.sin(t * 23 + i));
+    CR.lights.forEach((L, i) => L.intensity = 20 + 1.4 * Math.sin(t * 2.3 + i * 2) + 0.7 * Math.sin(t * 4.1 + i));
     hid.length = 0; for (const o of scene.children) if (o.visible && !mine(o, hero)) { hid.push(o); o.visible = false; }
     const hemis = scene.children.filter(o => o.isHemisphereLight), keep = { bg: scene.background, env: scene.environment, fog: scene.fog, ex: renderer.toneMappingExposure, sp: sun.position.clone(), st: sun.target.position.clone(), si: sun.intensity, sc: sun.color.clone(), sv: sun.visible, h: hemis.map(h => [h.intensity, h.color.clone(), h.groundColor.clone()]) };
     scene.background = bg; scene.fog = fog; renderer.toneMappingExposure = 1.08;
