@@ -8838,11 +8838,11 @@ window.LND = LND;
   // ===================== race goods =====================
   Object.assign(XITEMS, {
     l_waybread: { name: 'Elven Waybread', icon: 'bread', wt: 0.1, use: 'eat', val: 8, desc: 'A thin leaf-wrapped cake from Aelvaren. One bite keeps you walking half a day. Restores 35 health.' },
-    l_stout: { name: 'Thrumgard Stout', icon: 'ale', wt: 0.6, use: 'eat', val: 7, desc: 'Black dwarf beer, thick as soup. Restores 20 health and makes you braver than you should be.' },
+    l_stout: { name: 'Thrumgard Stout', icon: 'ale', wt: 0.6, use: 'drink', val: 7, desc: 'Black dwarf beer, thick as soup. Restores 20 health and makes you braver than you should be.' },
     l_boarhaunch: { name: 'Smoked Boar Haunch', icon: 'jerky', wt: 1.0, use: 'eat', val: 9, desc: 'Orc smoking: hot, slow, and heavy with juniper. Restores 40 health.' },
     l_pie: { name: 'Puddingford Pork Pie', icon: 'cake', wt: 0.4, use: 'eat', val: 6, desc: 'Halflings bake these to win arguments. Restores 30 health.' },
-    l_cider: { name: 'Downs Cider', icon: 'ale', wt: 0.5, use: 'eat', val: 4, desc: 'Cloudy, sweet and sneakily strong. Restores 10 health.' },
-    l_tonic: { name: 'Gnomish Fizz-Tonic', icon: 'potion', wt: 0.2, use: 'eat', val: 14, desc: 'It bubbles even with the cork in. Restores 55 health. Do not shake.' },
+    l_cider: { name: 'Downs Cider', icon: 'ale', wt: 0.5, use: 'drink', val: 4, desc: 'Cloudy, sweet and sneakily strong. Restores 10 health.' },
+    l_tonic: { name: 'Gnomish Fizz-Tonic', icon: 'potion', wt: 0.2, use: 'drink', val: 14, desc: 'It bubbles even with the cork in. Restores 55 health. Do not shake.' },
     l_smokedfish: { name: 'Reed-Smoked Fish', icon: 'jerky', wt: 0.3, use: 'eat', val: 4, desc: 'Fen fish from Vaskarr Hall, wrapped in reeds and smoked over peat. Restores 22 health.' },
     l_cog: { name: 'Brass Cog', icon: 'l_cog', wt: 0.3, quest: true, desc: 'A palm-sized brass cog stamped with a tiny "F.G.". Part of something important, apparently.' },
     l_ironleaf: { name: 'Ironleaf Charm', icon: 'l_leaf', wt: 0.1, val: 90, desc: 'A silver leaf from the Elderwood, given to friends of Aelvaren. Wolves will not hold its gaze.' },
@@ -10736,7 +10736,7 @@ function invRender() {
   const type = it.slot ? (SLOTS_INV.find(s => s[0] === it.slot) || [0, ''])[1] : 'MISC';
   let btn = '';
   if (it.slot) btn = isEq(it) ? '<button class="act out" id="ivAct">UNEQUIP</button>' : '<button class="act" id="ivAct">EQUIP</button>';
-  else if (it.use) btn = `<button class="act" id="ivAct">${it.use === 'eat' ? 'EAT' : 'DRINK'}</button>`;
+  else if (it.use) btn = `<button class="act" id="ivAct">${{ eat: 'EAT', drink: 'DRINK', read: 'READ' }[it.use] || 'USE'}</button>`;
   else btn = '<button class="act out" disabled>' + (it.quest ? 'QUEST ITEM' : 'CAN\'T USE HERE') + '</button>';
   $('ivDet').innerHTML = `<div class="big">${svg(it.icon)}</div><div><h3 style="color:${window.PROGX ? PROGX.gcol(it) : ''}">${it.name}</h3><div class="ty">${window.PROGX && it.grade ? PROGX.gname(it) + ' · ' : ''}${type}${isEq(it) ? ' · EQUIPPED' : ''}</div><p>${it.desc}</p><div class="props">${props}</div></div>${btn}`;
   const b = $('ivAct'); if (b) b.onclick = () => it.use && !it.slot ? useItem(it) : invToggleEquip(it);
@@ -14857,7 +14857,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   // ================= THE START SCREEN: choose a calling =================
   document.body.insertAdjacentHTML('beforeend', `<div id="clsMenu"><div class="cmFade"></div>
     <div class="cmTop"><b>BRACKENHOLD</b><span>the bells are ringing at the gate</span></div>
-    <div class="cmL"><div class="cmT">A NEW TALE BEGINS</div><h1 class="cmH">Choose your calling</h1><div id="cmList"></div>
+    <div class="cmL"><div class="cmT">A NEW TALE BEGINS</div><h1 class="cmH">Choose your class</h1><div id="cmList"></div>
       <div class="cmFoot"><b>↑ ↓</b> or <b>1–5</b> to choose · <b>Enter</b> to begin<br>You can take up another calling later at the guildhall, for a fee.</div></div>
     <div class="cmR" id="cmDet"></div><input id="cmFocus" readonly aria-hidden="true"></div>`);
   const MEN = { el: $c('clsMenu'), list: $c('cmList'), det: $c('cmDet'), foc: $c('cmFocus'), sel: 'warrior', t: 0, demoT: 2.2, demoI: 0, orbit: 0, sel0: null };
@@ -14865,7 +14865,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   const CLS_ICON = { warrior: 'sk_cry', ranger: 'cl_bow', mage: 'sk_fireball', cleric: 'sk_smite', necro: 'sk_summon' };
   const menuList = () => MEN.list.innerHTML = ORDER.map((c, i) => `<div class="cmC" data-c="${c}">${svg(CLS_ICON[c])}<div><b style="color:${DEFS[c].color}">${DEFS[c].name}</b><span>${DEFS[c].title}</span></div><span class="k">${i + 1}</span></div>`).join('');
   menuList();
-  MEN.list.addEventListener('click', e => { const el = e.target.closest('[data-c]'); if (el) menuSelect(el.dataset.c); MEN.foc.focus(); });
+  MEN.list.addEventListener('click', e => { const el = e.target.closest('[data-c]'); if (el) { MEN.chose = true; menuSelect(el.dataset.c); } MEN.foc.focus(); });
   function menuDetail(c) {
     const Df = DEFS[c], kit = Df.kit.filter(id => c !== 'warrior' || ['sword', 'sh_i', 'helm_i', 'chest_i', 'mail', 'arms_i', 'legs_i', 'feet_i', 'cape'].includes(id)).map(itemOfC).filter(Boolean);
     MEN.det.innerHTML = `<div class="cmT">THE CALLING OF THE</div><h2 class="cmName" style="color:${Df.color}">${Df.name}</h2><div class="cmSub">${Df.title}</div>
@@ -14875,7 +14875,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
       <div class="cmS">SKILLS</div>${Df.skills.map(s => `<div class="cmSk">${svg('sk_' + s.icon)}<div><b>${s.name}</b><i>${s.k}${s.lv > 1 ? ' · level ' + s.lv : ''}${s.cost ? ' · ' + s.cost + ' ' + Df.res.toLowerCase() : ''}</i><p>${s.desc}</p></div></div>`).join('')}
       ${c === 'necro' ? `<div class="cmS">SERVANTS (NO LIMIT)</div><div class="cmKit">${TIERS.map(t => `<div>${svg('mn_' + t)}<span>${MT[t].name}<br><small style="color:#a89470">level ${MT[t].lv} · ${MT[t].cost} essence</small></span></div>`).join('')}</div>` : ''}
       <div class="cmS">CONTROLS</div><div class="cmCtl">${Df.ctl.map(([k, d]) => `<kbd>${k}</kbd><span>${d}</span>`).join('')}${Df.skills.map(s => `<kbd>${s.k}</kbd><span>${s.name}</span>`).join('')}</div>
-      <button class="cmBegin" id="cmGo">BEGIN AS ${Df.name.toUpperCase()}</button>`;
+      <button class="cmBegin" id="cmGo"${MEN.chose ? '' : ' style="opacity:.55"'}>${MEN.chose ? 'BEGIN AS ' + Df.name.toUpperCase() : 'PICK A CLASS FROM THE LIST'}</button>`;
     $c('cmGo').onclick = () => menuBegin();
   }
   function menuSelect(c) {
@@ -14910,9 +14910,12 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   function openMenu() {
     CS.menu = true; MEN.el.classList.add('on'); document.body.classList.add('clsMenu'); setEngaged(false); for (const k in K) K[k] = false; PL.block = false; PL.attack = null;
     if (typeof INV !== 'undefined' && INV.open) toggleInv(false); if (DLG.open && typeof closeTalk === 'function') closeTalk();
-    MEN.sel0 = CS.cls; menuSelect(CS.cls || 'warrior'); requestAnimationFrame(() => requestAnimationFrame(() => MEN.el.classList.add('vis'))); MEN.foc.focus();
+    MEN.sel0 = CS.cls; MEN.chose = CS.picked; menuSelect(CS.cls || 'warrior'); requestAnimationFrame(() => requestAnimationFrame(() => MEN.el.classList.add('vis'))); MEN.foc.focus();
   }
   function menuBegin() {
+    // a new hero must really choose: this button sits where the people page's button was, so a double press used to skip the choice
+    if (!MEN.chose) { MEN.list.animate([{ filter: 'brightness(2)' }, { filter: 'none' }], 700); return; }
+    if (!CS.picked && window.CREATE && !CREATE.ok(MEN.sel)) return;   // a new hero is confirmed before the world opens
     const c = MEN.sel; const keep = c === 'necro' && CS.picked ? alive().slice() : [];   // a brand-new hero walks out alone
     CS.deltas = CS.deltas || {}; applyClass(c, true); CS.picked = true;
     clearFX(); for (const m of NEC.list) if (!keep.includes(m)) m.dead = true; NEC.list.filter(m => m.dead).forEach(disposeMinion);
@@ -14923,7 +14926,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     setTimeout(() => { try { P.save && P.save(); } catch (_) {} }, 400);
   }
   MEN.foc.addEventListener('keydown', e => {
-    if (!CS.menu) return; e.stopPropagation(); const i = ORDER.indexOf(MEN.sel);
+    if (!CS.menu) return; e.stopPropagation(); const i = ORDER.indexOf(MEN.sel); if (e.repeat && /Enter$/.test(e.code)) return; if (/^(Arrow(Up|Down)|Key[WS]|Digit[1-9])$/.test(e.code)) MEN.chose = true;
     if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); menuSelect(ORDER[(i + 1) % ORDER.length]); }
     else if (e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); menuSelect(ORDER[(i + ORDER.length - 1) % ORDER.length]); }
     else if (/^Digit[1-9]$/.test(e.code) && ORDER[+e.code.slice(5) - 1]) menuSelect(ORDER[+e.code.slice(5) - 1]);
@@ -14971,7 +14974,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   let lastArea = null, hotAcc = 0;
   const _wt = worldTick;
   worldTick = function (dt) {
-    _wt(dt);
+    if (!(window.CREATE && CREATE.on)) _wt(dt);   // the world waits while a new hero is being made
     try {
       const t = nowS();
       if (AREA.name !== lastArea) { lastArea = AREA.name; clearFX(); for (const s of STUCK) s.m.parent && s.m.parent.remove(s.m); STUCK.length = 0; CS.draw = null; }
@@ -25133,7 +25136,7 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
   }
   function bed(dt) {
     if (!BED) makeBed(); BED.t += dt; const c = AU.ctx, now = c.currentTime;
-    const out = AREA && !AREA.inside && /city|wilds/.test(AREA.name), live = out && !AU.muted && SB.on && !(window.MENUS && MENUS.on);
+    const out = AREA && !AREA.inside && /city|wilds/.test(AREA.name), live = out && !AU.muted && SB.on && !(window.MENUS && MENUS.on) && !(window.CREATE && CREATE.on);
     const tw = live ? (1 - tm(PL.pos.x, PL.pos.z) * 0.75) : 0, h = hour(), day = h > 7 && h < 20.5;
     const gust = 0.55 + 0.45 * Math.sin(BED.t * 0.23) * Math.sin(BED.t * 0.071 + 1.3);
     const windV = live ? (0.012 + 0.035 * wx('storm') + 0.012 * wx('cloud')) * tw * gust * SB.vol * (1 - 0.7 * (SB.hush || 0)) : 0;
@@ -25156,7 +25159,7 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     const t = performance.now() / 1000, dt = Math.min(0.1, t - last); last = t;
     if (!AU.ctx || !AU.noise || !AREA || !PL) return;
     const B = bed(dt);
-    if (AU.muted || !SB.on || (window.MENUS && MENUS.on)) { lastStep = null; return; }
+    if (AU.muted || !SB.on || (window.MENUS && MENUS.on) || (window.CREATE && CREATE.on)) { lastStep = null; return; }
     // a foot lands each time the stride phase passes a quarter turn
     const k = Math.floor((PL.phase - Math.PI / 2) / Math.PI);
     const moving = PL.moveBlend > 0.3 && !PL.air && !(window.TRAVERSE && TRAVERSE.swim) && !(typeof RIDE !== 'undefined' && RIDE && RIDE.on);
@@ -27906,7 +27909,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
 
   // mode: null | 'title' | 'pause'; page: which list is showing
   const MM = { on: false, mode: null, page: 'main', sel: 0, t: 0, shot: -1, arm: null, note: '' };
-  window.MENUS = MM; MM.render = () => render(); MM.close = e => close(e);
+  window.MENUS = MM; MM.render = () => render(); MM.close = e => close(e); MM.open = m => open(m);
   // pages from later modules: the court (O), letters and war contracts (J), the camp (G), status/work (K), the guild, the barber
   const shown = id => { const el = $m(id); return !!el && el.style.display === 'block'; };
   const pagesOpen = () => ($m('court') && $m('court').classList.contains('on')) || shown('ltP') || shown('sxP') || shown('campP') ||
@@ -27937,10 +27940,12 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     if (MM.mode === 'pause') h += btn('copy', 'Save a copy as a new game', 'keeps this game as it is and starts a second file from here');
     h += '<div class="mmList">';
     for (const { g, S } of L) { const me = g.id === G.cur, armed = MM.arm === 'del' + g.id;
-      h += `<div class="mmRow"><button class="mmB" data-id="game:${g.id}">${card(S, 'Game ' + g.n + (me ? ' · playing' : ''))}</button>${me && MM.mode === 'pause' ? '' : `<button class="mmX ${armed ? 'arm' : ''}" data-id="del:${g.id}" title="${armed ? 'Click again to delete for good' : 'Delete this game'}">${armed ? '✓' : '✕'}</button>`}</div>`; }
+      h += `<div class="mmRow"><button class="mmB" data-id="game:${g.id}">${card(S, 'Game ' + g.n + (me ? ' · playing' : ''))}</button>${me && MM.mode === 'pause' ? '' : `<button class="mmX ${armed ? 'arm' : ''}" data-id="del:${g.id}" title="${armed ? 'Click again to delete for good' : 'Delete this game'}">✕</button>`}</div>`; }
     if (!L.length) h += '<div class="mmEmpty">No games yet. Choose New Game to begin one.</div>';
     return h + '</div>';
   }
+  const saved = () => G.list.map(g => ({ g, S: readSave(GK(g.id)) })).filter(x => x.S).sort((a, b) => b.S.t - a.S.t);
+  const delHtml = () => '<div class="mmList">' + saved().map(({ g, S }) => `<button class="mmB" data-id="del:${g.id}">${card(S, 'Game ' + g.n + (g.id === G.cur ? ' · playing' : ''))}</button>`).join('') + (saved().length ? '' : '<div class="mmEmpty">No characters left.</div>') + '</div>';
   function settingsHtml() {
     const seg = (key, opts) => `<div class="mmSeg">${opts.map(([v, l]) => `<button data-id="set:${key}:${v}" class="${String(SET[key]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
     return `<div class="mmSet"><span>Sound</span>${seg('sound', [[true, 'On'], [false, 'Off']])}<span>Picture</span>${seg('quality', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}<span>Effects</span>${seg('fx', [['on', 'On'], ['off', 'Off']])}<span>Ink lines</span>${seg('ink', [['off', 'Off'], ['on', 'On']])}<span>Shadows</span>${seg('shadows', [[true, 'On'], [false, 'Off']])}<span>Mouse</span>${seg('sens', [[0.6, 'Slow'], [1, 'Normal'], [1.5, 'Fast'], [2, 'Faster']])}<span>Help panels</span>${seg('panels', [[true, 'Show'], [false, 'Hide']])}<span>Music</span>${seg('music', [[0, 'Off'], [0.3, 'Low'], [0.55, 'Medium'], [0.85, 'High']])}<span>Ambience</span>${seg('amb', [[0, 'Off'], [0.5, 'Half'], [1, 'Full']])}<span>Shadow detail</span>${seg('shadowRes', [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']])}<span>Grass</span>${seg('grass', [['off', 'Off'], ['half', 'Half'], ['full', 'Full']])}<span>View distance</span>${seg('view', [['near', 'Near'], ['medium', 'Medium'], ['far', 'Far']])}</div>`;
@@ -27952,12 +27957,16 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
       if (title) {
         if (A) h += `<div class="mmRow"><button class="mmB" data-id="continue">${card(A, 'Continue')}</button></div>`;
         h += btn('new', 'New Game', A ? 'your other games are kept' : 'begin your tale');
-        h += btn('loadp', 'Load Game', nGames ? nGames + (nGames > 1 ? ' games' : ' game') : 'no games yet'); h += btn('coopp', 'Play Together', 'host or join friends'); h += btn('setp', 'Settings');
+        h += btn('loadp', 'Load Game', nGames ? nGames + (nGames > 1 ? ' games' : ' game') : 'no games yet'); h += btn('coopp', 'Play Together', 'host or join friends'); h += btn('setp', 'Settings'); if (nGames) h += btn('delp', 'Delete a Character');
       } else {
-        h += btn('resume', 'Resume') + btn('coopp', 'Play Together', window.COOP && COOP.on ? 'code ' + COOP.code : 'co-op with friends') + btn('savenow', 'Save Game', 'Game ' + ((G.list.find(g => g.id === G.cur) || {}).n || 1)) + btn('loadp', 'Load Game', nGames > 1 ? nGames + ' games' : '') + btn('new', MM.arm === 'new' ? 'Start a new game?' : 'New Game', MM.arm === 'new' ? 'click again · this game is saved and kept' : '', MM.arm === 'new' ? 'warn' : '') + btn('setp', 'Settings');
+        h += btn('resume', 'Resume') + btn('coopp', 'Play Together', window.COOP && COOP.on ? 'code ' + COOP.code : 'co-op with friends') + btn('savenow', 'Save Game', 'Game ' + ((G.list.find(g => g.id === G.cur) || {}).n || 1)) + btn('loadp', 'Load Game', nGames > 1 ? nGames + ' games' : '') + btn('new', MM.arm === 'new' ? 'Start a new game?' : 'New Game', MM.arm === 'new' ? 'click again · this game is saved and kept' : '', MM.arm === 'new' ? 'warn' : '') + btn('setp', 'Settings') + (nGames ? btn('delp', 'Delete a Character') : '');
         h += btn('quit', MM.arm === 'quit' ? 'Return to the title?' : 'Main Menu', MM.arm === 'quit' ? 'click again · your progress is autosaved first' : '', MM.arm === 'quit' ? 'warn' : '');
       }
     } else if (MM.page === 'load') h += gamesHtml() + btn('back', 'Back');
+    else if (MM.page === 'who') { const L = saved(), w = MM.whoFor || {}; L.sort((x, y) => (y.g.id === G.cur) - (x.g.id === G.cur));
+      h += `<div class="mmNote">${w.k === 'host' ? 'Who will you play as host?' : 'Joining game ' + esc(w.code) + '. Who will you play?'}</div>` + btn('who:new', 'New character', 'choose a race and a class') + '<div class="mmList">' + L.map(({ g, S }) => `<button class="mmB" data-id="who:${g.id}">${card(S, 'Game ' + g.n + (g.id === G.cur && !title ? ' · playing' : ''))}</button>`).join('') + '</div>' + btn('coopp', 'Back'); }
+    else if (MM.page === 'del') h += '<div class="mmNote">Which character do you want to delete?</div>' + delHtml() + btn('back', 'Back');
+    else if (MM.page === 'sure') { const g = G.list.find(x => x.id === MM.del), S = g && readSave(GK(g.id)); h += S ? `<div class="mmNote">Delete this character for good? This cannot be undone.</div><div class="mmRow" style="padding:8px 18px 14px">${card(S, 'Game ' + g.n + (g.id === G.cur ? ' · playing' : ''))}</div>` + btn('back', 'No, keep them') + btn('delyes', 'Yes, delete forever', '', 'warn') : btn('back', 'Back'); }
     else if (MM.page === 'set') h += settingsHtml() + btn('keysp', 'Controls') + btn('back', 'Back');
     else if (MM.page === 'coop') h += (window.COOP ? COOP.page(btn) : '') + (title && window.COOP && COOP.on ? btn(A ? 'continue' : 'new', 'Enter the game') : '') + btn('back', 'Back');
     else if (MM.page === 'keys') h += keysHtml() + btn('keyreset', 'Reset keys') + btn('setp', 'Back');
@@ -27977,7 +27986,11 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     if (k === 'continue') close(true);
     else if (k === 'resume') close(true);
     else if (k === 'new') { if (MM.mode === 'pause') armOr('new', newGame); else newGame(); }
-    else if (k === 'loadp') go('load'); else if (k === 'setp') go('set');
+    else if (k === 'who') { const w = MM.whoFor; if (!w) return go('coop'); const go2 = fn => { if (readSave(KEY)) leaveCurrent(); reloadInto(() => { try { sessionStorage.setItem('brackenhold-coop-go', JSON.stringify(w)); } catch (_) {} fn(); }); };
+      if (a === 'new') { if (G.cur && !ls.get(GK(G.cur)) && !readSave(KEY)) { close(false); COOP.later(w); } else go2(() => { const g = addGame(); G.cur = g.id; saveIdx(); ls.del(KEY); }); }
+      else if (a === G.cur) { close(true); COOP.later(w); }
+      else { const data = ls.get(GK(a)); if (!data) return go('coop'); go2(() => { G.cur = a; saveIdx(); ls.set(KEY, data); }); } }
+    else if (k === 'delp') go('del'); else if (k === 'loadp') go('load'); else if (k === 'setp') go('set');
     else if (k === 'keysp') go('keys'); else if (k === 'coopp') go('coop');
     else if (/^mp/.test(k)) { if (window.COOP) COOP.act(k, a); if (MM.on) render(); }
     else if (k === 'bind') { MM.bind = a; render(); return; }
@@ -27992,8 +28005,11 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
       const data = ls.get(GK(a)); if (!data) return; leaveCurrent();
       reloadInto(() => { G.cur = a; saveIdx(); ls.set(KEY, data); });
     }
-    else if (k === 'del') armOr('del' + a, () => { const g = G.list.find(x => x.id === a); ls.del(GK(a)); G.list = G.list.filter(x => x.id !== a);
-      if (a === G.cur) { G.cur = null; try { P.blockSaves(); } catch (_) {} ls.del(KEY); } saveIdx(); MM.note = `Game ${g ? g.n : ''} deleted.`; render(); });
+    else if (k === 'del') { MM.del = a; go('sure'); }
+    else if (k === 'delyes') { const id = MM.del, g = G.list.find(x => x.id === id), me = id === G.cur; if (!g) return go('main'); MM.del = null;
+      const wipe = () => { ls.del(GK(id)); G.list = G.list.filter(x => x.id !== id); if (me) { G.cur = null; ls.del(KEY); } saveIdx(); };
+      if (me) { window.__freeze = false; reloadInto(wipe, true); return; }   // the hero being played: back to a fresh title screen
+      wipe(); go(saved().length ? 'del' : 'main'); MM.note = `Game ${g.n} deleted.`; render(); }
     else if (k === 'set') { SET[a] = b === 'true' ? true : b === 'false' ? false : isNaN(+b) ? b : +b; saveSettings(); render(); }
   }
   col.addEventListener('click', e => { const b = e.target.closest('button'); if (!b || !b.dataset.id) return; e.stopPropagation(); act(b.dataset.id); });
@@ -28007,7 +28023,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
       if (e.code === 'ArrowDown' || e.code === 'KeyS') { MM.sel = (MM.sel + 1) % Math.max(1, L.length); L.forEach((x, j) => x.classList.toggle('sel', j === MM.sel)); L[MM.sel] && L[MM.sel].scrollIntoView({ block: 'nearest' }); }
       else if (e.code === 'ArrowUp' || e.code === 'KeyW') { MM.sel = (MM.sel - 1 + L.length) % Math.max(1, L.length); L.forEach((x, j) => x.classList.toggle('sel', j === MM.sel)); L[MM.sel] && L[MM.sel].scrollIntoView({ block: 'nearest' }); }
       else if (e.code === 'Enter' || e.code === 'NumpadEnter' || e.code === 'Space') { const b = L[MM.sel]; if (b) act(b.dataset.id); }
-      else if (e.code === 'Escape' || e.code === 'Backspace') { if (MM.page !== 'main') go('main'); else if (MM.mode === 'pause') close(false); }
+      else if (e.code === 'Escape' || e.code === 'Backspace') { if (MM.page !== 'main') go(MM.page === 'who' ? 'coop' : 'main'); else if (MM.mode === 'pause') close(false); }
       return;
     }
     if (e.code === 'Escape' && !uiOpen() && !e.repeat) { e.stopImmediatePropagation(); e.preventDefault(); open('pause'); }
@@ -28246,6 +28262,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
   const folk = () => MI.M.filter(m => !m.gone && !m.inside && m.n && m.n.g && m.n.g.visible !== false);
   const d2 = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
   function crime(kind, amt, who) {
+    if (window.CREATE && CREATE.on) return;
     LAW.bounty += amt; LAW.crimes++; if (window.RENOWN) RENOWN.v.watch = Math.max(0, RENOWN.v.watch - amt / 2);
     toast(`${kind}! A bounty of ${LAW.bounty} gold is on your head.`);
     try { MI.C.log.unshift({ d: MI.C.day, txt: `The Watch wants you for ${kind.toLowerCase()}${who ? ' against ' + who : ''}.`, kind: 'town' }); } catch (e) {}
@@ -28257,7 +28274,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
   // ---------- assault: the blade lands on a townsperson ----------
   let lastA = null;
   function checkAssault() {
-    const A = PL.attack; if (!A || !A.def || A === lastA || AREA.name !== 'city' && !AREA.inside) return;
+    const A = PL.attack; if ((window.CREATE && CREATE.on) || !A || !A.def || A === lastA || AREA.name !== 'city' && !AREA.inside) return;
     if (A.u == null || A.u < A.def.hit[0] || A.u > A.def.hit[1]) return; lastA = A;
     const fx = Math.sin(PL.yaw), fz = Math.cos(PL.yaw);
     for (const m of folk()) { const P = m.n.g.position, dx = P.x - PL.pos.x, dz = P.z - PL.pos.z, d = Math.hypot(dx, dz); if (d > 1.9 || d < 0.01 || (dx * fx + dz * fz) / d < 0.45) continue;
@@ -28555,26 +28572,28 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
       const gl = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(gc), color: 0xfff6d0, transparent: true, opacity: 0.0, depthWrite: false, blending: THREE.AdditiveBlending })); gl.position.set(x, W.y + 0.15, z); gl.scale.setScalar(0.6); CITY.add(gl); HD.glint = gl;
       spot(x, z, 2.2, 'Dive for what glints below', () => { if (HD.sunk) return; HD.sunk = true; HD.sunkChest.visible = false; gl.visible = false; toast('You dive, haul up a rotten chest and kick back to the air.'); loot(2, 'You dived to the bottom of the lake and brought up a sunken chest.'); }, () => !HD.sunk && window.TRAVERSE && TRAVERSE.swim); }
     // ---------- the treasure map's dig spot ----------
-    spot(0, 0, 1.8, 'Dig where the map marks', dig, () => HD.map && hasItem('tmap') && Math.hypot(PL.pos.x - HD.map.x, PL.pos.z - HD.map.z) < 1.8);
+    spot(0, 0, 2.6, 'Dig where the map marks', dig, () => HD.map && hasItem('tmap') && Math.hypot(PL.pos.x - HD.map.x, PL.pos.z - HD.map.z) < 2.6);
     const last = A.spots[A.spots.length - 1]; HD.digSpot = last;
     if (HD.map) placeMap();
   }
 
   // ---------- treasure maps ----------
-  XITEMS.tmap = { name: 'Old Treasure Map', icon: 'letter', wt: 0.05, use: 'read', desc: 'A stained sketch with a cairn marked in faded ink. Use it to read the directions.' };
+  XITEMS.tmap = { name: 'Old Treasure Map', icon: 'letter', wt: 0.05, use: 'read', desc: 'A stained sketch with a cairn marked in faded ink. While you carry it, a dotted trail on your maps leads to the spot.' };
   let cairn = null;
   function placeMap() {
     if (cairn) { CITY.remove(cairn); cairn = null; } if (!HD.map || !HD.digSpot) return;
     const { x, z } = HD.map, y = WH(x, z); HD.digSpot.p.set(x, 0, z); cairn = new THREE.Group(); cairn.position.set(x, y, z);
     [[0, 0.12, 0, 0.32], [0.05, 0.36, 0.03, 0.24], [-0.02, 0.55, 0, 0.16]].forEach(([a, b, c, s]) => { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), stoneM); m.position.set(a, b, c); m.castShadow = true; cairn.add(m); });
-    CITY.add(cairn);
+    const gl = HD.mapGl = new THREE.Sprite(new THREE.SpriteMaterial({ map: HD.glint ? HD.glint.material.map : null, color: 0xffd060, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending })); gl.position.set(0, 1.5, 0); gl.scale.setScalar(1.5); cairn.add(gl);
+    CITY.add(cairn); HD.map.dir = compass(x, z); HD.map.paces = Math.round(Math.hypot(x, z) / 10) * 10;
   }
-  const compass = (x, z) => { const a = (Math.atan2(x, -z) * 180 / Math.PI + 360) % 360; return ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(a / 45) % 8]; };
+  const compass = (x, z) => { const a = (Math.atan2(-x, z) * 180 / Math.PI + 360) % 360; return ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'][Math.round(a / 45) % 8]; };
   function newMap() {
+    let tries = 0;
     for (let k = 0; k < 400; k++) { const a = Math.random() * 6.28, d = 70 + Math.random() * 150, x = Math.cos(a) * d, z = Math.sin(a) * d;
       if (typeof WORLD !== 'undefined' && (x < WORLD.x0 + 15 || x > WORLD.x1 - 15 || z < WORLD.z0 + 15 || z > WORLD.z1 - 15)) continue;
       if (townMask(x, z) > 0.02 || !flat(x, z) || !dry(x, z) || !free(x, z, 1.5)) continue;
-      HD.map = { x, z, dir: compass(x, z), paces: Math.round(d * 1.3 / 10) * 10 }; placeMap(); return true; }
+      HD.map = { x, z, dir: compass(x, z), paces: Math.round(d / 10) * 10 }; placeMap(); if (tries++ < 3 && !reach(0, -70)) continue; return true; }
     return false;
   }
   function dig() {
@@ -28585,7 +28604,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     if (!it || it.id !== 'tmap') return _use.apply(this, arguments);
     if (!HD.map) newMap(); const M = HD.map;
     try { if (INV.open) toggleInv(false); } catch (e) {}
-    openPanel('Old Treasure Map', 'stained and creased', { text: M ? `A rough sketch of the town walls, an arrow, and a cairn of three stones. Scrawled beside it: <i>"${M.paces} paces ${M.dir} of the town square, where three stones are piled. Dig."</i>` : 'The ink has run. You can\'t make it out.', opts: [{ t: 'Fold it away.' }] });
+    openPanel('Old Treasure Map', 'stained and creased', { text: M ? `A rough sketch of the town walls, an arrow, and a cairn of three stones. Scrawled beside it: <i>"${M.paces} paces ${M.dir} of the town square, where three stones are piled. Dig."</i> <span class="dg">· Follow the dotted trail on your minimap. The big map (M) shows the whole way.</span>` : 'The ink has run. You can\'t make it out.', opts: [{ t: 'Fold it away.' }] });
   };
   if (typeof npcRoot === 'function') { const _root = npcRoot; npcRoot = function (n, text) {
     const node = _root(n, text);
@@ -28594,6 +28613,48 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
           return { text: pick(['News? I\'ve something better. Found this in my grandfather\'s sea chest. Never had the legs to go looking. You have it.', 'There\'s an old map going round the tavern. Nobody\'s brave enough. Here. Bring me back a coin if it\'s real.']), opts: [{ t: 'Something else…', fn: () => npcRoot(n) }, { t: 'Farewell.' }] }; }
         return f0(); }; } } catch (e) {}
     return node; }; }
+
+  // ---------- the dotted trail: walk the world outward from the treasure once, then any spot knows which way is closer ----------
+  const active = () => !!HD.map && hasItem('tmap'); let F = null; const CELL = 1.5;
+  function field() {
+    const m = HD.map; if (F && F.x === m.x && F.z === m.z) return F;
+    const x0 = WORLD.x0, z0 = WORLD.z0, nx = Math.ceil((WORLD.x1 - x0) / CELL), nz = Math.ceil((WORLD.z1 - z0) / CELL), wall = new Uint8Array(nx * nz), D = new Float32Array(nx * nz).fill(Infinity), pad = 0.4;
+    const px = i => x0 + (i + 0.5) * CELL, pz = j => z0 + (j + 0.5) * CELL;
+    for (const c of CITY_COLL) { const b = c.box || [c.x - c.r, c.x + c.r, c.z - c.r, c.z + c.r], i0 = Math.max(0, Math.floor((b[0] - pad - x0) / CELL)), i1 = Math.min(nx - 1, Math.floor((b[1] + pad - x0) / CELL)), j0 = Math.max(0, Math.floor((b[2] - pad - z0) / CELL)), j1 = Math.min(nz - 1, Math.floor((b[3] + pad - z0) / CELL));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const X = px(i), Z = pz(j); if (c.box ? X > b[0] - pad && X < b[1] + pad && Z > b[2] - pad && Z < b[3] + pad : Math.hypot(X - c.x, Z - c.z) < c.r + pad) wall[j * nx + i] = 1;
+        // a fence thinner than a cell still stops you
+        else if (c.box && (b[1] - b[0] < CELL || b[3] - b[2] < CELL) && Math.abs(X - Math.max(b[0], Math.min(b[1], X))) <= CELL / 2 && Math.abs(Z - Math.max(b[2], Math.min(b[3], Z))) <= CELL / 2) wall[j * nx + i] = 1; } }
+    const st = Math.floor((m.z - z0) / CELL) * nx + Math.floor((m.x - x0) / CELL), B = [[st]], N = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]]; D[st] = 0;
+    for (let q = 0; q < B.length; q++) { const L = B[q]; if (!L) continue; for (let t = 0; t < L.length; t++) { const k = L[t], d = D[k]; if (Math.floor(d) !== q) continue; const i = k % nx, j = (k - i) / nx;
+      for (const [a, b, w] of N) { const I = i + a, J = j + b; if (I < 0 || J < 0 || I >= nx || J >= nz) continue; const o = J * nx + I; if (wall[o] || (a && b && (wall[j * nx + I] || wall[J * nx + i]))) continue; const e = d + w * CELL * (D[o] === Infinity && !dry(px(I), pz(J)) ? 3 : 1); if (e < D[o] - 1e-4) { D[o] = e; const v = Math.floor(e); (B[v] = B[v] || []).push(o); } } } }
+    return F = { x: m.x, z: m.z, D, nx, nz, x0, z0, px, pz, N };
+  }
+  function cellNear(f, x, z) { const i = Math.floor((x - f.x0) / CELL), j = Math.floor((z - f.z0) / CELL); let best = -1, bd = 1e9; for (let b = -4; b <= 4; b++) for (let a = -4; a <= 4; a++) { const I = i + a, J = j + b; if (I < 0 || J < 0 || I >= f.nx || J >= f.nz) continue; const k = J * f.nx + I, s = a * a + b * b; if (f.D[k] < Infinity && s < bd) { bd = s; best = k; } } return best; }
+  const reach = (x, z) => cellNear(field(), x, z) >= 0;
+  function trail(x, z) {   // points [x, z, how far is left] from here to the treasure
+    const f = field(); let k = cellNear(f, x, z); if (k < 0) return null; let P = [];
+    for (let n = 0; n < 3000; n++) { const i = k % f.nx, j = (k - i) / f.nx; P.push([f.px(i), f.pz(j)]); if (f.D[k] <= 0.01) break; let b = -1, bd = f.D[k]; for (const [a, c] of f.N) { const I = i + a, J = j + c; if (I < 0 || J < 0 || I >= f.nx || J >= f.nz) continue; const o = J * f.nx + I; if (a && c && (f.D[j * f.nx + I] === Infinity || f.D[J * f.nx + i] === Infinity)) continue; if (f.D[o] < bd) { bd = f.D[o]; b = o; } } if (b < 0) break; k = b; }
+    P[0] = [x, z]; P[P.length - 1] = [HD.map.x, HD.map.z]; if (P.length === 1) P.unshift([x, z]);
+    for (let q = 0; q < 3; q++) P = P.map((p, i) => i && i < P.length - 1 ? [(P[i - 1][0] + p[0] * 2 + P[i + 1][0]) / 4, (P[i - 1][1] + p[1] * 2 + P[i + 1][1]) / 4] : p);
+    let d = 0; for (let i = P.length - 1; i >= 0; i--) { if (i < P.length - 1) d += Math.hypot(P[i][0] - P[i + 1][0], P[i][1] - P[i + 1][1]); P[i][2] = d; } return P;
+  }
+  // dots sit at fixed distances from the treasure, so they do not slide about as you walk; they creep the way you should go
+  function dots(P, gap, off, fn) { for (let i = 0; i + 1 < P.length; i++) { const a = P[i], b = P[i + 1]; for (let k = Math.floor((a[2] - off) / gap); k * gap + off > b[2]; k--) { const u = (a[2] - (k * gap + off)) / Math.max(1e-6, a[2] - b[2]); if (u >= 0 && u <= 1 && fn(a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u) === false) return; } } }
+  const dot = (g, x, y, r) => { g.beginPath(); g.arc(x, y, r + 1.6, 0, 6.3); g.fillStyle = 'rgba(20,8,2,.85)'; g.fill(); g.beginPath(); g.arc(x, y, r, 0, 6.3); g.fillStyle = '#ff5a3a'; g.fill(); };
+  const cross = (g, x, y, r) => { g.lineCap = 'round'; for (const [w, c] of [[r * 0.95, '#fff0c8'], [r * 0.6, '#c81e12']]) { g.lineWidth = w; g.strokeStyle = c; g.beginPath(); g.moveTo(x - r, y - r); g.lineTo(x + r, y + r); g.moveTo(x + r, y - r); g.lineTo(x - r, y + r); g.stroke(); } };
+  let T0 = -1, TP = null; HD.trail = trail;
+  { const _dm = drawMini; drawMini = function () { _dm(); if (!active() || AREA.name !== 'city') return; try {
+      const t = performance.now() / 1000; if (t - T0 > 0.25 || t < T0) { T0 = t; TP = trail(PL.pos.x, PL.pos.z); } if (!TP) return;
+      const M = worldMapCanvas(), W = miniCv.width, Z = 1.15, cf = camera.getWorldDirection(new V3()), phi = -Math.PI / 2 - Math.atan2(-cf.z, -cf.x), C = Math.cos(phi), S = Math.sin(phi), rim = W / 2 - 8, at = (x, z) => { const a = (PL.pos.x - x) * M.S * Z, b = (PL.pos.z - z) * M.S * Z; return [a * C - b * S, a * S + b * C]; };
+      mg.save(); mg.translate(W / 2, W / 2); let out = null; TP[0][0] = PL.pos.x; TP[0][1] = PL.pos.z;
+      dots(TP, 8, 8 - (t * 4) % 8, (x, z) => { const [a, b] = at(x, z), l = Math.hypot(a, b); if (l > rim) { if (!out) out = [a / l, b / l]; return false; } if (l > 15) dot(mg, a, b, 4); });
+      const [ex, ez] = at(HD.map.x, HD.map.z), el = Math.hypot(ex, ez); if (el < rim - 6) cross(mg, ex, ez, 8 + Math.sin(t * 5));
+      else { const o = out || [ex / el, ez / el]; mg.font = 'bold 17px Georgia'; mg.textAlign = 'center'; mg.textBaseline = 'middle'; mg.lineWidth = 4; mg.strokeStyle = '#140802'; mg.fillStyle = '#ffb08a'; const s = Math.round(TP[0][2]) + 'm', r = rim - 44; mg.strokeText(s, o[0] * r, o[1] * r + 16); mg.fillText(s, o[0] * r, o[1] * r + 16); }
+      mg.restore(); } catch (e) { if (!HD.err) { HD.err = e; console.error('treasure trail', e); } } }; }
+  { const _tm = toggleMap; toggleMap = function (open) { _tm(open); if (!MAPUI.open || !active()) return; try {
+      let wp = PL.pos; if (AREA.name !== 'city') { wp = AREA.worldPos ? AREA.worldPos() : /^b\d+$/.test(AREA.name) ? BUILDINGS[+AREA.name.slice(1)].door : null; }
+      const M = worldMapCanvas(), sc = wcv.width / M.cv.width, at = (x, z) => [(M.xR - x) * M.S * sc, (M.zT - z) * M.S * sc], P = wp && trail(wp.x, wp.z);
+      wg.save(); if (P) dots(P, 13, 0, (x, z) => { const [a, b] = at(x, z); dot(wg, a, b, 2.4); }); const [x, y] = at(HD.map.x, HD.map.z); cross(wg, x, y, 8); wg.font = 'bold 13px Georgia'; wg.textAlign = 'center'; wg.lineWidth = 4; wg.strokeStyle = 'rgba(240,226,190,.95)'; wg.strokeText('Buried treasure', x, y + 26); wg.fillStyle = '#8a1a10'; wg.fillText('Buried treasure', x, y + 26); wg.restore(); } catch (e) { console.error('treasure map', e); } }; }
 
   // ---------- first sight of each place ----------
   function notice() {
@@ -28612,6 +28673,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     if (typeof PL === 'undefined' || !PL || !AREA) return;
     if (!built && typeof townMask === 'function') { build(); apply(); }
     if (AREA.name === 'city') notice();
+    if (HD.mapGl && cairn) { const on = active(); HD.mapGl.visible = on; HD.mapGl.material.opacity = 0.55 + 0.35 * Math.sin(performance.now() / 350); }
     if (HD.glint && HD.glint.visible) { const t = performance.now() / 1000; HD.glint.material.opacity = Math.max(0, Math.sin(t * 2.3) * Math.sin(t * 0.7)) * 0.9; }
   } catch (e) { if (!HD.err) { HD.err = e; console.error('hidden', e); } } }, 120);
   HD.newMap = newMap; HD.dig = dig;
@@ -30825,14 +30887,23 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
   addEventListener('input', e => { if (e.target.id === 'coCode') CO.typed = e.target.value; else if (e.target.id === 'coName') ls('coop-name', e.target.value.trim().slice(0, 18)); });
   addEventListener('keydown', e => { if (e.target && e.target.id === 'coCode' && e.key === 'Enter') CO.act('mpjoin'); });
   CO.act = function (k, a) {
-    if (k === 'mphost') CO.host(); else if (k === 'mpjoin') { CO.join(CO.typed); refresh(); } else if (k === 'mpleave') CO.leave(true);
+    const who = w => { CO.note = ''; MM.whoFor = w; MM.page = 'who'; MM.sel = 0; MM.render(); };
+    if (k === 'mphost') { if (MM && MM.on && MM.mode === 'title') who({ k: 'host' }); else CO.host(); } else if (k === 'mpjoin') { const code = codeOf(CO.typed); if (code && MM && MM.on) who({ k: 'join', code }); else { CO.join(CO.typed); refresh(); } } else if (k === 'mpleave') CO.leave(true);
     else if (k === 'mpcopy') { if (navigator.clipboard) navigator.clipboard.writeText(CO.link()).then(() => { CO.copied = true; refresh(); setTimeout(() => { CO.copied = false; refresh(); }, 2000); }, () => {}); }
     else if (k === 'mpinv') CO.invite(+a); else if (k === 'mpquit') CO.leaveParty(); else if (k === 'mpyes') CO.answer(true); else if (k === 'mpno') CO.answer(false);
     else if (k === 'mpgo') { MM.close(true); CO.goTo(+a); }
   };
+  // the hero is chosen before the game is joined: wait until they are standing in the world, then host or join
+  let pend = null, after = null;
+  CO.later = w => { pend = w; after = null; };
+  try { const g = sessionStorage.getItem('brackenhold-coop-go'); if (g) { sessionStorage.removeItem('brackenhold-coop-go'); pend = JSON.parse(g); } } catch (_) {}
+  const showPage = () => { MM.open('pause'); MM.page = 'coop'; MM.render(); };
+  setInterval(() => { if ((!pend && !after) || !MM || !started() || travelling || PL.dead) return;
+    if (pend) { const w = pend; pend = null; after = w.k; if (w.k === 'host') { CO.copied = false; CO.host(); } else { CO.typed = w.code; if (CO.join(w.code)) tell('Looking for your friend’s game…'); } return; }
+    if (CO.on) { if (after === 'host') showPage(); after = null; } else if (!CO.status && CO.note) { after = null; showPage(); } }, 400);   // the host sees the code; a wrong code can be put right at once
   // an invitation link opens straight on the co-op page with the code filled in
   const inv = codeOf(/[?&#]join=/.test(location.href) ? location.href : '');
-  if (inv) { CO.typed = inv; CO.note = 'You have been invited. Press Join, then enter the game.'; if (MM && MM.on) { MM.page = 'coop'; MM.render(); } else setTimeout(() => CO.join(inv), 3000); }
+  if (inv) { CO.typed = inv; CO.note = 'You have been invited. Press Join, then pick your character.'; if (MM && MM.on) { MM.page = 'coop'; MM.render(); } else if (!pend) pend = { k: 'join', code: inv }; }
 })();
 
 // ===================== SCULPT: one smooth, continuous body for every foe, carved from soft shapes over the game's own joints =====================
@@ -33279,6 +33350,106 @@ window.SCULPT = (() => {
   W8.folk = folk; W8.band = band; W8.works = works;
 } catch (e) { console.error('war', e); } })();
 
+// ================= CHARACTER CREATION HALL =================
+// A new hero is made in a place of its own: a dark stone hall with nothing of the world in it. Until the people and the class are chosen
+// and confirmed, the town is not drawn, heard or joined; then the screen goes black and the hero steps out at the gate.
+// Handle: window.CREATE { on, ok(), ask, stage, err }
+(() => {
+  const CS = CLASSX.K.CS, RACE = window.RACEX, V3 = THREE.Vector3, CR = window.CREATE = { on: false, ask: false, err: null };
+  const making = () => !CS.picked && CS.menu && !(window.MENUS && MENUS.on);
+  // ---------- the hall ----------
+  function stoneTex(size, rows, cols, base) {
+    const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'); let s = 7; const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    x.fillStyle = '#15120f'; x.fillRect(0, 0, size, size); const h = size / rows, w = size / cols;
+    for (let r = 0; r < rows; r++) for (let k = -1; k <= cols; k++) { const v = base * (0.75 + R() * 0.45), ox = (r % 2) * w / 2; x.fillStyle = `rgb(${v * 1.04 | 0},${v | 0},${v * 0.93 | 0})`; x.fillRect(k * w + ox + 2, r * h + 2, w - 4, h - 4); x.fillStyle = 'rgba(255,245,225,.10)'; x.fillRect(k * w + ox + 2, r * h + 2, w - 4, 3); x.fillStyle = 'rgba(0,0,0,.25)'; x.fillRect(k * w + ox + 2, r * h + h - 6, w - 4, 4); }
+    for (let i = 0; i < size * 14; i++) { const l = R() < 0.5; x.fillStyle = l ? 'rgba(255,240,220,.05)' : 'rgba(0,0,0,.09)'; const q = 1 + R() * 3; x.fillRect(R() * size, R() * size, q, q); }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; if ('colorSpace' in t) t.colorSpace = THREE.SRGBColorSpace; return t;
+  }
+  function glowTex() { const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,235,190,1)'); g.addColorStop(0.25, 'rgba(255,170,80,.55)'); g.addColorStop(1, 'rgba(255,110,30,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c); }
+  function ringTex() { const c = document.createElement('canvas'); c.width = c.height = 1024; const x = c.getContext('2d'); x.translate(512, 512); x.strokeStyle = '#ffd98a'; x.fillStyle = '#ffd98a'; x.lineWidth = 7; for (const r of [490, 400]) { x.beginPath(); x.arc(0, 0, r, 0, 7); x.stroke(); } x.lineWidth = 3; for (const r of [478, 412, 250]) { x.beginPath(); x.arc(0, 0, r, 0, 7); x.stroke(); }
+    x.lineWidth = 6; x.lineCap = 'round'; let s = 11; const R = () => (s = (s * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 24; i++) { x.save(); x.rotate(i * Math.PI / 12); x.translate(0, -445); x.beginPath(); x.moveTo(0, -20); x.lineTo(0, 20); for (let k = 0; k < 2; k++) { const y = -18 + R() * 26, d = R() < 0.5 ? -1 : 1; x.moveTo(0, y); x.lineTo(d * 14, y + (R() < 0.5 ? 12 : -10)); } x.stroke(); x.restore(); }
+    x.lineWidth = 3; for (let i = 0; i < 8; i++) { x.save(); x.rotate(i * Math.PI / 4); x.beginPath(); x.moveTo(0, -250); x.lineTo(22, -330); x.lineTo(0, -400); x.lineTo(-22, -330); x.closePath(); x.stroke(); x.restore(); } const t = new THREE.CanvasTexture(c); t.anisotropy = 8; return t; }
+  let ST = null;
+  function build() {
+    const g = ST = CR.stage = new THREE.Group(); g.name = 'creationHall'; g.userData.keep = 1;
+    const M = (o) => new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.92, metalness: 0 }, o)), add = (geo, m, x, y, z, p) => { const q = new THREE.Mesh(geo, m); q.position.set(x, y, z); q.castShadow = q.receiveShadow = true; (p || g).add(q); return q; };
+    const ft = stoneTex(1024, 8, 6, 105); ft.repeat.set(5, 5); const wt = stoneTex(1024, 10, 6, 92); wt.repeat.set(7, 1.6); const pt = stoneTex(512, 6, 4, 120); pt.repeat.set(2, 2);
+    const floor = add(new THREE.CircleGeometry(13, 64), M({ map: ft, roughness: 0.8 }), 0, -0.34, 0); floor.rotation.x = -Math.PI / 2;
+    const wall = add(new THREE.CylinderGeometry(12, 12, 9, 64, 1, true), M({ map: wt, side: THREE.BackSide }), 0, 4, 0); wall.castShadow = false;
+    const dome = add(new THREE.SphereGeometry(12.05, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2), M({ map: wt, side: THREE.BackSide }), 0, 8.3, 0); dome.scale.y = 0.5; dome.castShadow = false;
+    // the dais the hero stands on: two steps and a ring of gold letters
+    const dm = M({ map: pt }); add(new THREE.CylinderGeometry(2.6, 2.7, 0.17, 64), dm, 0, -0.255, 0); add(new THREE.CylinderGeometry(1.9, 1.97, 0.17, 64), dm, 0, -0.088, 0);
+    const ring = add(new THREE.CircleGeometry(1.78, 64), new THREE.MeshBasicMaterial({ map: ringTex(), transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false }), 0, 0.006, 0); ring.rotation.x = -Math.PI / 2; ring.castShadow = ring.receiveShadow = false; ring.renderOrder = 2; CR.ring = ring;
+    // pillars, arches and fire bowls
+    const glow = glowTex(), iron = M({ color: 0x1c1a19, roughness: 0.6, metalness: 0.7 }), coal = new THREE.MeshBasicMaterial({ color: 0xff7a24, fog: false }); CR.fires = []; CR.lights = [];
+    const shaft = new THREE.CylinderGeometry(0.46, 0.54, 5.2, 20), cap = new THREE.BoxGeometry(1.5, 0.4, 1.5), bas = new THREE.BoxGeometry(1.5, 0.5, 1.5), torus = new THREE.TorusGeometry(0.56, 0.11, 10, 24);
+    const N = 10, pr = 8.6, half = pr * Math.sin(Math.PI / N);
+    for (let i = 0; i < N; i++) { const a = (i + 0.5) / N * Math.PI * 2, p = new THREE.Group(); p.position.set(Math.sin(a) * pr, -0.34, Math.cos(a) * pr); p.rotation.y = a; g.add(p);
+      add(bas, dm, 0, 0.25, 0, p); add(shaft, dm, 0, 3.1, 0, p); add(cap, dm, 0, 5.8, 0, p); for (const y of [0.56, 5.52]) add(torus, dm, 0, y, 0, p).rotation.x = Math.PI / 2;
+      const b = (i + 1) / N * Math.PI * 2, r2 = pr * Math.cos(Math.PI / N), arch = add(new THREE.TorusGeometry(half, 0.3, 10, 28, Math.PI), dm, Math.sin(b) * r2, 5.66, Math.cos(b) * r2); arch.rotation.y = b;
+      if (i % 2) continue; const q = 6.9, bx = Math.sin(a) * q, bz = Math.cos(a) * q; add(new THREE.CylinderGeometry(0.07, 0.2, 1.1, 10), iron, bx, 0.2, bz); add(new THREE.SphereGeometry(0.36, 20, 10, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), M({ color: 0x1c1a19, roughness: 0.6, metalness: 0.7, side: THREE.DoubleSide }), bx, 1.08, bz); const c = add(new THREE.SphereGeometry(0.3, 14, 8), coal, bx, 0.98, bz); c.scale.y = 0.4;
+      for (let k = 0; k < 4; k++) { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, transparent: true })); s.position.set(bx, 1.2, bz); g.add(s); CR.fires.push({ s, y: 1.1, k, i }); }
+      if (CR.lights.length < 5) { const L = new THREE.PointLight(0xff8a3c, 22, 10, 1.6); L.position.set(bx * 0.96, 1.9, bz * 0.96); g.add(L); CR.lights.push(L); } }
+    const rim = CR.rim = new THREE.PointLight(0x8fb4ff, 14, 8, 1.6); g.add(rim);
+    // a soft shaft of light from above, and dust in it
+    const cone = add(new THREE.CylinderGeometry(0.7, 2.1, 8, 48, 1, true), new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: {}, vertexShader: 'varying vec2 u;varying vec3 n,e;void main(){u=uv;vec4 m=modelViewMatrix*vec4(position,1.);n=normalize(normalMatrix*normal);e=normalize(-m.xyz);gl_Position=projectionMatrix*m;}', fragmentShader: 'varying vec2 u;varying vec3 n,e;void main(){float f=pow(abs(dot(normalize(n),normalize(e))),2.5);gl_FragColor=vec4(vec3(1.,.86,.62)*f*.05*smoothstep(0.,.5,u.y),1.);}' }), 0, 4, 0); cone.castShadow = cone.receiveShadow = false;
+    const P = new Float32Array(160 * 3); for (let i = 0; i < 160; i++) { const a = Math.random() * 7, r = Math.random() * 3.2; P.set([Math.sin(a) * r, Math.random() * 5, Math.cos(a) * r], i * 3); }
+    const dust = CR.dust = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(P, 3)), new THREE.PointsMaterial({ map: glow, size: 0.035, color: 0xffd9a0, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); dust.frustumCulled = false; g.add(dust);
+    g.visible = false; scene.add(g);
+  }
+  // ---------- drawing it: for this one frame the hall is there and the world is not ----------
+  const bg = new THREE.Color(0x0a0807), fog = new THREE.Fog(0x0a0807, 7, 22), _p = new V3(), hid = [];
+  const mine = (o, hero) => { if (o === W.root || o === ST || o.isLight) return true; if (CLASSX.NEC.list.some(m => m.g === o)) return true; if (o.isPoints || o.isLine) return false;
+    if (o.isSprite) return o.position.distanceTo(hero) < 6; if (o.isMesh) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); const b = o.geometry.boundingSphere; return b && b.radius * Math.max(o.scale.x, o.scale.z) < 6 && _p.copy(b.center).applyMatrix4(o.matrixWorld).distanceTo(hero) < 7; }
+    if (Math.hypot(o.position.x - hero.x, o.position.z - hero.z) < 1.2 && o.position.lengthSq() > 0.01) return true;   // the gear the hero carries
+    return !CR.seen.has(o) && o.position.lengthSq() > 0.01 && o.position.distanceTo(hero) < 6; };
+  function enter() { if (!ST) build(); CR.seen = new Set(scene.children); CR.on = true; document.body.classList.add('making'); if (window.LAMPS) LAMPS.now(); }
+  let gone = 0;
+  function leave() { CR.on = false; document.body.classList.remove('making'); askOff(); if (window.LAMPS) LAMPS.now(); 
+    if (CS.picked && !CS.menu && AREA.name === 'city') try { setArea('city', { p: new V3(0, 0, -98), yaw: 0 }); } catch (e) { CR.err = e; console.error('creation', e); } }   // the tale opens on the king's road, with the town gate ahead
+  const _r = renderer.render;
+  renderer.render = function (s, c) {
+    if (s !== scene || c !== camera) return _r.apply(this, arguments);
+    const now = performance.now(); if (making()) { gone = now; if (!CR.on) enter(); } else if (CR.on && (now - gone > 200 || (window.MENUS && MENUS.on))) leave();
+    if (!CR.on) return _r.apply(this, arguments);
+    const hero = W.root.position, t = now / 1000, y0 = PL.yaw;
+    ST.position.set(PL.pos.x, hero.y, PL.pos.z); ST.rotation.y = y0; ST.visible = true; CR.ring.rotation.z = t * 0.06; CR.ring.material.opacity = 0.5 + 0.14 * Math.sin(t * 1.3); CR.dust.rotation.y = t * 0.03; CR.dust.position.y = Math.sin(t * 0.2) * 0.2;
+    CR.rim.position.set(-1.6, 2.6, -2.4);
+    for (const f of CR.fires) { const u = (t * 0.9 + f.k * 0.25 + f.i * 0.37) % 1; f.s.position.y = f.y + u * 0.75; const z = (1 - u) * 0.75 + 0.12; f.s.scale.set(z * 0.75, z * 1.15, 1); f.s.material.opacity = Math.sin(u * Math.PI) * 0.8; }
+    CR.lights.forEach((L, i) => L.intensity = 20 + 3 * Math.sin(t * 9 + i * 2) + 2 * Math.sin(t * 23 + i));
+    hid.length = 0; for (const o of scene.children) if (o.visible && !mine(o, hero)) { hid.push(o); o.visible = false; }
+    const hemis = scene.children.filter(o => o.isHemisphereLight), keep = { bg: scene.background, env: scene.environment, fog: scene.fog, ex: renderer.toneMappingExposure, sp: sun.position.clone(), st: sun.target.position.clone(), si: sun.intensity, sc: sun.color.clone(), sv: sun.visible, h: hemis.map(h => [h.intensity, h.color.clone(), h.groundColor.clone()]) };
+    scene.background = bg; scene.fog = fog; renderer.toneMappingExposure = 1.08;
+    sun.position.set(hero.x + Math.sin(y0 + 0.75) * 9, hero.y + 12, hero.z + Math.cos(y0 + 0.75) * 9); sun.target.position.copy(hero); sun.intensity = 3.1; sun.color.set(0xffe9cc); sun.visible = true; sun.updateMatrixWorld(); sun.target.updateMatrixWorld();
+    hemis.forEach((h, i) => { h.intensity = i ? 0 : 0.95; h.color.set(0xb8b4c8); h.groundColor.set(0x4a3626); });
+    try { return _r.apply(this, arguments); }
+    catch (e) { CR.err = e; console.error('creation', e); }
+    finally { for (const o of hid) o.visible = true; ST.visible = false; scene.background = keep.bg; scene.environment = keep.env; scene.fog = keep.fog; renderer.toneMappingExposure = keep.ex; sun.position.copy(keep.sp); sun.target.position.copy(keep.st); sun.intensity = keep.si; sun.color.copy(keep.sc); sun.visible = keep.sv; hemis.forEach((h, i) => { h.intensity = keep.h[i][0]; h.color.copy(keep.h[i][1]); h.groundColor.copy(keep.h[i][2]); }); }
+  };
+  // ---------- nothing done on the dais reaches the world: nobody is hit, robbed of their time, or sends word ----------
+  { const _d = damageEnemy; damageEnemy = function () { return CR.on ? undefined : _d.apply(this, arguments); }; }
+  { const _n = updateNPC; updateNPC = function () { return CR.on ? undefined : _n.apply(this, arguments); }; }
+  { const _t = toast; toast = function () { return CR.on ? undefined : _t.apply(this, arguments); }; }
+  { let t0 = null; const _w = worldTick; worldTick = function (dt) { if (!CR.on) { t0 = null; return _w(dt); } const C = window.MINDS && MINDS.C; if (C && t0 === null) t0 = C.t; _w(dt); if (C) C.t = t0; }; }
+  // ---------- "is this who you are?" ----------
+  document.head.insertAdjacentHTML('beforeend', `<style>body.making #ccVeil{display:none}body.making #clsMenu .cmTop span{display:none}
+  #ccAsk{position:absolute;inset:0;z-index:5;display:none;pointer-events:auto;background:rgba(4,3,2,.6);align-items:center;justify-content:center}#ccAsk.on{display:flex}
+  #ccAsk>div{width:380px;max-width:86vw;padding:30px 34px 26px;text-align:center;background:linear-gradient(#1c1510,#0e0a07);border:1px solid #8a6a32;border-radius:10px;box-shadow:0 20px 70px #000}
+  #ccAsk h2{font-size:30px;font-weight:normal;color:#f2d58a;margin:6px 0 2px;letter-spacing:.04em}#ccAsk p{margin:0 0 4px;color:#d8c8a4;font-size:15px}#ccAsk .no{all:unset;display:block;box-sizing:border-box;width:100%;margin-top:8px;padding:11px;cursor:pointer;text-align:center;color:#c8b48a;border:1px solid #4a3a24;border-radius:7px;letter-spacing:.1em}#ccAsk .no:hover{color:#fff1cc;border-color:#c8a050}</style>`);
+  const menu = document.getElementById('clsMenu'); menu.insertAdjacentHTML('beforeend', '<div id="ccAsk"><div></div></div>'); const el = document.getElementById('ccAsk');
+  let at = 0, yes = false;
+  function askOff() { CR.ask = false; el.classList.remove('on'); }
+  CR.ok = c => {
+    if (yes || (CR.ask && performance.now() - at > 450)) { yes = false; askOff(); return true; }
+    if (CR.ask) return false; const D = CLASSX.K.DEFS[c], R = RACE && RACE.DEFS && RACE.DEFS[RACE.id], box = el.firstChild; CR.ask = true; at = performance.now();
+    const rn = R ? R.name : ((document.querySelector('#rcChip b') || {}).textContent || '');
+    box.innerHTML = '<div class="cmT">YOUR HERO</div><h2></h2><p></p><button class="cmBegin" data-a="yes">ENTER THE WORLD</button><button class="no" data-a="no">Go back</button>';
+    box.children[1].textContent = (RACE && RACE.heroName && RACE.heroName()) || 'Nameless'; box.children[2].textContent = (rn ? rn + ' ' : '') + D.name; el.classList.add('on'); return false;
+  };
+  el.addEventListener('click', e => { e.stopPropagation(); const b = e.target.closest('[data-a]'); if (!b || performance.now() - at < 350) return; if (b.dataset.a === 'no') askOff(); else { yes = true; document.getElementById('cmGo').click(); } });
+  addEventListener('keydown', e => { if (!CR.ask) return; if (e.code === 'Escape' || e.code === 'Backspace') { e.preventDefault(); e.stopImmediatePropagation(); askOff(); } else if (!/Enter$/.test(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+})();
+
 // ================= XBOX CONTROLLER =================
 // Any standard controller (Xbox, or anything the browser maps like one). In play it presses the same keys and mouse buttons the rest of the
 // game already listens for, so every class, horse, wyrm, dungeon and co-op game takes it. In menus it moves a pointer: the D-pad jumps from
@@ -33372,7 +33543,7 @@ window.SCULPT = (() => {
     const one = () => { if (!el.isConnected) el = document.elementFromPoint(cx, cy); if (!el) return; ptr('pointerdown', el, cx, cy, { button: 0, buttons: 1 }); ptr('mousedown', el, cx, cy, { button: 0, buttons: 1 }); if (!el.isConnected) return; ptr('pointerup', el, cx, cy, { button: 0 }); ptr('mouseup', el, cx, cy, { button: 0 }); if (el.isConnected) ptr('click', el, cx, cy, { button: 0, detail: 1 }); };
     one(); if (twice) { one(); if (el && el.isConnected) ptr('dblclick', el, cx, cy, { button: 0, detail: 2 }); }
   }
-  function back() { if (PD.osk) return shutKeys(false); if (Qe.classList.contains('on')) return quick(false); if (window.MENUS && MENUS.on) { if (MENUS.page !== 'main') { MENUS.page = MENUS.page === 'keys' ? 'set' : 'main'; MENUS.sel = 0; MENUS.arm = null; MENUS.render(); unhot(); first(); } else if (MENUS.mode === 'pause') MENUS.close(false); return; } const ae = document.activeElement; tapKey('Escape', !(window.MENUS && MENUS.on) && isText(ae) && ae.offsetParent ? ae : document.body); }
+  function back() { if (PD.osk) return shutKeys(false); if (Qe.classList.contains('on')) return quick(false); if (window.MENUS && MENUS.on) { if (MENUS.page !== 'main') { MENUS.page = MENUS.page === 'keys' ? 'set' : MENUS.page === 'who' ? 'coop' : 'main'; MENUS.sel = 0; MENUS.arm = null; MENUS.render(); unhot(); first(); } else if (MENUS.mode === 'pause') MENUS.close(false); return; } const ae = document.activeElement; tapKey('Escape', !(window.MENUS && MENUS.on) && isText(ae) && ae.offsetParent ? ae : document.body); }
 
   // ---------- the keyboard on screen ----------
   let oskDone = null;
@@ -33414,7 +33585,7 @@ window.SCULPT = (() => {
   const SKB = [['A', B.A], ['X', B.X], ['Y', B.Y], ['B', B.B], ['▲', B.U], ['►', B.R], ['▼', B.D], ['◄', B.L]];
   function skill(i) { const s = skills()[i]; if (s) tapKey((/^\d$/.test(s.k) ? 'Digit' : 'Key') + s.k); }
   function badges() { const L = skills(), box = $p('clsSk'); if (!box) return; for (const c of box.children) { const i = L.findIndex(s => s.id === c.dataset.id), v = i >= 0 && SKB[i] ? (i === 0 ? 'Y' : 'LB ' + SKB[i][0]) : ''; const b = c.querySelector(':scope > b'); if (b) { if (v) b.dataset.pad = v; else delete b.dataset.pad; } } }
-  let badT = 0;
+  let badT = 0, raceUp = false, askUp = false;
   function tick(dt) {
     const g = pad(); if (!g || !g.buttons) { if (PD.on) { setOn(false); } return; }
     if (which === 'auto' && !PD.fake && !document.hasFocus() && (document.hidden || ls('brackenhold-padwin') !== WIN)) { if (PD.on) letGo(); for (let i = 0; i < 17; i++) was[i] = !!(g.buttons[i] && g.buttons[i].pressed); return; }
@@ -33435,6 +33606,7 @@ window.SCULPT = (() => {
     const ae = document.activeElement; if (!PD.osk && isText(ae) && ae.id === 'coIn' && coChat() && ae !== oskDone) openKeys(ae); if (!coChat() && oskDone && oskDone.id === 'coIn') oskDone = null;
     if (lm > 0) { const sp = 260 + 900 * lm * lm; at(cx + LX * sp * dt, cy + LY * sp * dt); moved = performance.now(); } else if (hot && !hot.isConnected) { const was0 = hot.dataset.id, lab = hot.textContent; at(cx, cy); if (hot && hot.dataset.id === 'mpleave' && (was0 !== 'mpleave' || hot.textContent !== lab)) { const t = targets().find(t => t.el.classList.contains('mmB') && t.el.dataset.id !== 'mpleave'); if (t) at(t.x, t.y); } else if (!hot && window.MENUS && MENUS.on) first(); }   // joining must not leave the pointer on Leave
     if (!hot && typeof DLG !== 'undefined' && DLG.open && performance.now() - moved > 600 && !PD.osk) { const o = targets().find(t => t.el.classList.contains('op')); if (o) at(o.x, o.y); }
+    { const rs = !!(window.RACEX && RACEX.ui && RACEX.ui.on), c = document.body.classList.contains('clsMenu'); if (raceUp && !rs && c) setTimeout(() => { const t = targets().find(t => t.el.matches('#cmList [data-c]')); if (t) at(t.x, t.y); }, 60); raceUp = rs && c; const q = !!(window.CREATE && CREATE.ask); if (q && !askUp) setTimeout(() => { const b = document.querySelector('#ccAsk [data-a=yes]'); if (b) { const r = b.getBoundingClientRect(); at(r.left + r.width / 2, r.top + r.height / 2); } }, 380); askUp = q; }   // the people are chosen: on to the classes
     if (Math.abs(RY) > 0.1) scroll(RY * 900 * dt);
     // D-pad, repeating while held
     const d = now[B.U] ? 'U' : now[B.D] ? 'D' : now[B.L] ? 'L' : now[B.R] ? 'R' : ''; if (d !== repDir) { repDir = d; rep = 0.32; if (d) step(d); } else if (d) { rep -= dt; if (rep <= 0) { rep = 0.11; step(d); } }
