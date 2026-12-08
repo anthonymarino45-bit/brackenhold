@@ -11230,7 +11230,7 @@ $('inv').addEventListener('contextmenu', e => e.preventDefault());
   }
   function updateFalls(dt) { for (let i = FALL.length - 1; i >= 0; i--) { const f = FALL[i]; f.t += dt; const k = Math.min(1, f.t * f.t * 0.9);
     f.g.rotation.set(0, 0, 0); f.g.rotateOnWorldAxis(new V3(Math.cos(f.dir), 0, -Math.sin(f.dir)), k * Math.PI / 2 * 0.97);
-    if (f.t > 1.05 && !f.boom) { f.boom = true; thud(90, 0.2, 0.5); shake = 0.05; spawnDust(new V3(f.x + Math.sin(f.dir) * 3 * f.s, WH(f.x, f.z) + 0.3, f.z + Math.cos(f.dir) * 3 * f.s), 10); }
+    if (f.t > 1.05 && !f.boom) { f.boom = true; if (Math.hypot(f.x - PL.pos.x, f.z - PL.pos.z) < 30) { thud(90, 0.2, 0.5); shake = 0.05; } spawnDust(new V3(f.x + Math.sin(f.dir) * 3 * f.s, WH(f.x, f.z) + 0.3, f.z + Math.cos(f.dir) * 3 * f.s), 10); }
     if (f.t > 3) f.g.position.y -= dt * 0.8; if (f.t > 5) { scene.remove(f.g); FALL.splice(i, 1); } } }
 
   // ---------- channelling a harvest ----------
@@ -13638,6 +13638,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
       A.healCd -= dt; A.sumCd -= dt; A.potCd -= dt; A.hurtT += dt;
       if (A.dead) { A.deadT += dt; if (A.host === AREA.name && A.g.visible) BEAST.death(A, dt, t); if (A.deadT > A.respawnT) respawn(A); continue; }
       if (A.hurtT > 8 && A.hp < A.maxHp && !A.resting) A.hp = Math.min(A.maxHp, A.hp + A.maxHp * 0.012 * dt);
+      if (window.COWORLD && COWORLD.adv(A, dt)) { const near = AREA.name === 'city' && !A.resting && camDist(A) < 150; A.g.visible = near; if (near) animate(A, dt, t); continue; }   // a friend's game leads this one
       if (A.atk) tickAtk(A, dt);
       if (DLG.open && DLG.n === A) { A.talking = true; face(A, PL.pos.x, PL.pos.z, dt, 5); }
       else { A.talking = false; if (A.pp) partyTick(A, dt); else soloLife(A, dt); }
@@ -13689,6 +13690,8 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   const P = PROGX, PG = P.PROG, cr = mulberry32(7171);
   const CS = { cls: 'warrior', picked: false, res: 100, cd: {}, unlocked: [], deltas: {}, tier: 0, menu: false, loaded: null, focus: null, focusT: -99, combatT: -99, lastLv: 0, draw: null, charge: null, ward: 0 };
   window.CLASSX = CS;
+  // whatever a class puts into the world goes through here, so that friends in co-op see it too (coop_world.js)
+  window.fxAdd = (...L) => { scene.add(...L); for (const o of L) if (window.COFX) COFX.add(o); else (window.COFXQ || (window.COFXQ = [])).push(o); };
   const SAVE_KEY = 'brackenhold-save-v1';
   const _I = new THREE.Quaternion(), _v1 = new V3(), _v2 = new V3(), _v3 = new V3(), UP = new V3(0, 1, 0), ZAX = new V3(0, 0, 1);
   const gyA = (x, z) => AREA && AREA.name === 'city' ? WH(x, z) + roadLift(x, z) : 0;
@@ -14071,6 +14074,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   // ================= EFFECTS: particles, flashes, rings =================
   const PART = [];
   function puff(p, o) {
+    if (window.COFX) COFX.puff(p, o);
     let q = PART.find(x => x.life <= 0); if (!q) { if (PART.length > 560) return; q = { s: new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })), v: new V3(), life: 0 }; q.s.frustumCulled = false; scene.add(q.s); PART.push(q); }
     q.s.visible = true; q.s.position.copy(p); q.v.copy(o.v || _v1.set(0, 0, 0)); q.life = q.max = o.life || 0.6; q.s0 = o.s0 ?? 0.3; q.s1 = o.s1 ?? 0.05; q.g = o.g || 0; q.drag = o.drag || 0; q.op = o.op ?? 0.9; q.s.material.color.set(o.c || 0xffffff); q.s.scale.setScalar(q.s0); q.s.material.opacity = q.op; q.s.material.blending = o.normal ? THREE.NormalBlending : THREE.AdditiveBlending; if (window.FLAMES3D) FLAMES3D.dress(q.s, o);
   }
@@ -14085,7 +14089,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   function groundQ(x, z) { const e = 0.6, n = AREA.name === 'city' ? _v3.set(WH(x - e, z) - WH(x + e, z), 2 * e, WH(x, z - e) - WH(x, z + e)).normalize() : _v3.set(0, 1, 0); return new THREE.Quaternion().setFromUnitVectors(UP, n).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(-Math.PI / 2, 0, 0))); }
   function decal(x, z, r, color, map, dur, o = {}) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: map || TEX.ringSoft, color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: DS, polygonOffset: true, polygonOffsetFactor: -4 }));
-    m.position.set(x, gyA(x, z) + (o.lift || 0.06), z); m.quaternion.copy(groundQ(x, z)); m.scale.setScalar(r); m.renderOrder = 3; scene.add(m);
+    m.position.set(x, gyA(x, z) + (o.lift || 0.06), z); m.quaternion.copy(groundQ(x, z)); m.scale.setScalar(r); m.renderOrder = 3; fxAdd(m);
     const spin = o.spin || 0, op = o.op || 0.9, grow = o.grow || 0;
     fx(dur, (k, dt) => { m.material.opacity = op * Math.min(1, k * (o.fadeIn || 6)) * Math.min(1, (1 - k) * (o.fadeOut || 3)); if (spin) m.rotateZ(spin * dt); if (grow) m.scale.setScalar(r * (1 + grow * k)); if (o.follow) { m.position.set(o.follow.x, gyA(o.follow.x, o.follow.z) + 0.06, o.follow.z); } }, () => { scene.remove(m); m.geometry.dispose(); m.material.dispose(); });
     return m;
@@ -14139,8 +14143,9 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   const scaled = (base, pow) => { const k = pow * buffPart() / Math.max(0.05, dmgMul()); return [base[0] * k, base[1] * k]; };
   function launch(o) {
     const p = Object.assign({ pos: o.from.clone(), vel: o.vel.clone(), grav: 0, r: 0.12, life: 3, hits: new Set(), owner: null, pierce: 0 }, o);
-    if (p.mesh) { scene.add(p.mesh); p.mesh.position.copy(p.pos); }
-    if (p.glowC) { p.glow = glowSprite(p.glowC, p.glowS || 0.6, 0.9); p.glow.position.copy(p.pos); scene.add(p.glow); }
+    const seen = !p.owner || p.owner.isMinion ? fxAdd : o => scene.add(o);
+    if (p.mesh) { seen(p.mesh); p.mesh.position.copy(p.pos); }
+    if (p.glowC) { p.glow = glowSprite(p.glowC, p.glowS || 0.6, 0.9); p.glow.position.copy(p.pos); seen(p.glow); }
     if (p.lightC) p.L = light(p.pos, p.lightC, p.lightI || 5, p.lightD || 7, 0.3, p);
     PROJ.push(p); return p;
   }
@@ -14334,7 +14339,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
       const amt = Math.round(PL.maxHp * 0.33); healPlayer(amt); CS.hot = { t: 5, r: PL.maxHp * 0.025 }; SFX.heal();
       const p = PL.pos; num(new V3(p.x, gyA(p.x, p.z) + 2, p.z), '+' + amt, '#9aff8a', 22); light(new V3(p.x, gyA(p.x, p.z) + 2.2, p.z), 0xffd870, 3.5, 8, 1.0);
       decal(p.x, p.z, 1.5, 0xffd060, TEX.runes, 1.4, { spin: -1, op: 0.8, follow: PL.pos });
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.03, 6, 40), new THREE.MeshBasicMaterial({ color: 0xffe090, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); ring.rotation.x = Math.PI / 2; scene.add(ring);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.7, 0.03, 6, 40), new THREE.MeshBasicMaterial({ color: 0xffe090, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); ring.rotation.x = Math.PI / 2; fxAdd(ring);
       fx(1.2, k => { ring.position.set(PL.pos.x, gyA(PL.pos.x, PL.pos.z) + 0.1 + k * 2.1, PL.pos.z); ring.scale.setScalar(1 - k * 0.4); ring.material.opacity = Math.min(1, (1 - k) * 2); }, () => { scene.remove(ring); ring.geometry.dispose(); ring.material.dispose(); });
       for (let i = 0; i < 24; i++) { const a = Math.random() * 6.28, r = 0.3 + Math.random() * 0.5; puff(new V3(p.x + Math.cos(a) * r, gyA(p.x, p.z) + Math.random() * 1.2, p.z + Math.sin(a) * r), { c: 0xffe8a0, s0: 0.14, s1: 0.03, life: 1 + Math.random(), v: new V3(0, 1 + Math.random(), 0) }); }
       for (const m of NEC.list) if (!m.dead && hd(m.pos, p) < 8) { m.hp = Math.min(m.maxHp, m.hp + m.maxHp * 0.4); }
@@ -14348,7 +14353,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     skillAnim([kp(0.35, [-0.2, 1.78, 0.12], [0, 1, 0.1], [[0.2, 1.15, 0.36], [0.15, 0.05, 1]], { lean: -0.1, yaw: -0.15 }), kp(0.55, [-0.15, 1.38, 0.55], [0.0, 0.2, 1], [[0.2, 1.12, 0.36], [0.15, 0.05, 1]], { lean: 0.15, yaw: 0.05 }), { t: 1, p: GUARD }], 0.8, 0.52, () => {
       if (e && !e.dead) at = e.g.position.clone(); const gy = gyA(at.x, at.z); SFX.smite(at);
       const col = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 16, 24, 1, true), new THREE.MeshBasicMaterial({ map: TEX.beam, color: 0xffe08a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: DS }));
-      col.position.set(at.x, gy + 8, at.z); scene.add(col); const core = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 16, 12, 1, true), col.material.clone()); core.material.color.set(0xfffbe8); core.position.copy(col.position); scene.add(core);
+      col.position.set(at.x, gy + 8, at.z); fxAdd(col); const core = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 16, 12, 1, true), col.material.clone()); core.material.color.set(0xfffbe8); core.position.copy(col.position); fxAdd(core);
       fx(0.9, k => { const w = k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85; col.scale.set(w * 1.2 + 0.1, 1, w * 1.2 + 0.1); core.scale.set(w + 0.1, 1, w + 0.1); col.material.opacity = w; core.material.opacity = w; }, () => { for (const m of [col, core]) { scene.remove(m); m.geometry.dispose(); m.material.dispose(); } });
       shock(at.x, at.z, 3, 0xffd060, 0.5); decal(at.x, at.z, 1.6, 0xffc040, TEX.runes, 1.2, { spin: 2, op: 0.9 }); light(new V3(at.x, gy + 2, at.z), 0xffd060, 7, 12, 0.7); shake = Math.max(shake, 0.06 * vfall(at));
       burst(new V3(at.x, gy + 0.3, at.z), 0xfff0b0, 30, 5, { s0: 0.25, life: 0.8, g: -2 });
@@ -14412,7 +14417,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
 
   // the body: bow string, nocked arrow, shoulder skulls, glowing weapons, the ward
   const WARD = new THREE.Mesh(new THREE.CircleGeometry(0.62, 40), new THREE.MeshBasicMaterial({ map: TEX.runes, color: 0x7ab0ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: DS }));
-  WARD.visible = false; scene.add(WARD); const WARDG = glowSprite(0x5a8aff, 1.8, 0); WARD.add(WARDG); WARDG.position.z = -0.05;
+  WARD.visible = false; fxAdd(WARD); const WARDG = glowSprite(0x5a8aff, 1.8, 0); WARD.add(WARDG); WARDG.position.z = -0.05;
   function classBody(dt, time) {
     const id = wpnOf(EQ.main);
     if (id !== CS.vMain) { CS.vMain = id; const w = WPN[id]; for (const k in WPN) WPN[k].visible = WPN[k] === w; for (const o of swordOrig) o.visible = !w; CS.wpnKind = w ? (id === 'cl_estaff' || id === 'cl_nstaff' || id === 'cl_pstaff' ? 'staff' : id) : 'sword'; const ys = BLY[CS.wpnKind] || BLY.sword; BL.forEach((b, i) => b.y = ys[i]); if (hipsScab) hipsScab.visible = !w; SHEATH.visible = id === 'cl_dagger'; }
@@ -14827,7 +14832,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     const L = ENEMIES[AREA.name]; if (!L) return;
     for (const e of L) { if (!e.dead) { if (e._soul) e._soul = false; continue; } if (e._soul) continue; e._soul = true;
       if (!NEC.soulInit || CS.cls !== 'necro' || (e.dt || 0) > 1.5 || !e.g || !inField()) continue; const P = e.g.position; if (dist2(P, PL.pos) > 25) continue;
-      const s = glowSprite(0x7aff5a, 0.5, 0.95); const from = new V3(P.x, P.y + (e.h || 1.5) * 0.6, P.z); s.position.copy(from); scene.add(s); const side = (Math.random() - 0.5) * 3, delay = 0.35;
+      const s = glowSprite(0x7aff5a, 0.5, 0.95); const from = new V3(P.x, P.y + (e.h || 1.5) * 0.6, P.z); s.position.copy(from); fxAdd(s); const side = (Math.random() - 0.5) * 3, delay = 0.35;
       fx(1.3, (k, dt2, f) => { const u = clamp((f.t - delay) / 0.9, 0, 1), ee = u * u * (3 - 2 * u); const to = _v1.set(PL.pos.x, W.root.position.y + 1.2, PL.pos.z); s.position.lerpVectors(from, to, ee); s.position.y += Math.sin(u * Math.PI) * 1.6 + (f.t < delay ? f.t * 1.2 : delay * 1.2 * (1 - u)); s.position.x += Math.sin(u * Math.PI) * side * 0.5;
         if (Math.random() < 0.6) puff(s.position.clone(), { c: 0x7aff5a, s0: 0.22, s1: 0.02, life: 0.4 }); },
         () => { scene.remove(s); s.material.dispose(); CS.res = Math.min(resMax(), CS.res + 10); SFX.soul(); puff(new V3(PL.pos.x, W.root.position.y + 1.2, PL.pos.z), { c: 0xb0ff9a, s0: 0.9, s1: 0.1, life: 0.4 }); }); }
@@ -15395,7 +15400,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     run: (sk, R) => { const aim = K.aimInfo(26); let T = [aim.e].filter(Boolean); const near = K.foesNear(PL.pos, 18).filter(e => !T.includes(e)).sort((a, b) => K.hd(a.g.position, PL.pos) - K.hd(b.g.position, PL.pos)); while (T.length < (R >= 3 ? 3 : 1) && near.length) T.push(near.shift());
       if (!T.length) { K.toastOnce('Nothing living to drink from'); K.SFX.no(); return false; } if (!K.spend(sk.cost)) return false;
       K.skillAnim(CAST(), 0.5, 0.4, () => { const dur = R >= 2 ? 4.2 : 3, pw = pow(R); K.SFX.soul(); K.tone(180, dur, 'sine', 0.03, 0, 120);
-        for (const e of T) { const beam = new THREE.Mesh(GEO.beam, addM(0x6aff5a, { opacity: 0.8 })), core = new THREE.Mesh(GEO.beam, addM(0xe0ffd0, { opacity: 0.9 })); scene.add(beam); scene.add(core); let acc = 0;
+        for (const e of T) { const beam = new THREE.Mesh(GEO.beam, addM(0x6aff5a, { opacity: 0.8 })), core = new THREE.Mesh(GEO.beam, addM(0xe0ffd0, { opacity: 0.9 })); fxAdd(beam); fxAdd(core); let acc = 0;
           K.fx(dur, (k, dt, f) => { if (e.dead || K.hd(e.g.position, PL.pos) > 24) { f.t = f.dur; return; } const a = K.handPos(1).clone(), b = e.g.position.clone(); b.y += e.h * 0.55; const L = a.distanceTo(b);
             for (const [m, w] of [[beam, 0.07], [core, 0.025]]) { m.position.lerpVectors(a, b, 0.5); m.quaternion.setFromUnitVectors(UPV, _a.copy(b).sub(a).normalize()); m.scale.set(w * (1 + 0.3 * Math.sin(f.t * 30)), L, w * (1 + 0.3 * Math.sin(f.t * 30))); }
             if (Math.random() < dt * 30) { const u = Math.random(); K.puff(new V3().lerpVectors(b, a, u), { c: 0x9aff7a, s0: 0.16, s1: 0.02, life: 0.3, v: _a.copy(a).sub(b).normalize().multiplyScalar(8).clone() }); }
@@ -15403,13 +15408,13 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
             () => { for (const m of [beam, core]) { scene.remove(m); m.material.dispose(); } }); } }); } });
   def({ id: 'knell', kind: 'rite', name: 'Death Knell', lv: 7, cost: 28, cd: 16, icon: 'nb_knell', desc: 'A great bell of green ghost-bronze tolls once above you. Everything living within eight paces reels, stunned, and its heart misses a beat.', ranks: ['The stun lasts longer.', 'The toll is heard twice.'],
     run: (sk, R) => { if (!K.spend(sk.cost)) return false; K.skillAnim(RAISEK(), 0.9, 0.42, () => { const tolls = R >= 3 ? 2 : 1;
-      for (let n = 0; n < tolls; n++) K.fx(n * 0.9 + 0.01, null, () => { const p = PL.pos.clone(), y = gy(p.x, p.z); const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.4, 1.6, 24, 1, true), addM(0x6aff5a, { opacity: 0.5 })); bell.position.set(p.x, y + 4, p.z); scene.add(bell);
+      for (let n = 0; n < tolls; n++) K.fx(n * 0.9 + 0.01, null, () => { const p = PL.pos.clone(), y = gy(p.x, p.z); const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 1.4, 1.6, 24, 1, true), addM(0x6aff5a, { opacity: 0.5 })); bell.position.set(p.x, y + 4, p.z); fxAdd(bell);
         K.fx(1.1, k => { bell.position.y = y + 4.2 - k * 0.6; bell.rotation.z = Math.sin(k * 14) * 0.25 * (1 - k); bell.material.opacity = 0.55 * (1 - k); bell.scale.setScalar(1 + k * 0.4); }, () => { scene.remove(bell); bell.geometry.dispose(); bell.material.dispose(); });
         K.tone(110, 2.6, 'sine', 0.09, 0, 108); K.tone(220, 2.2, 'triangle', 0.04, 0, 216); K.tone(331, 1.6, 'sine', 0.03); K.shock(p.x, p.z, 8, 0x9aff7a, 0.7, 0.8); K.shock(p.x, p.z, 5, 0xe0ffd0, 0.5, 0.5); shake = Math.max(shake, 0.06);
         K.areaHit(p, 8, [10, 14], pow(R), { each: e => { e.stag = Math.max(e.stag || 0, e.boss ? 0.6 : R >= 2 ? 3 : 2); e.atk = null; } }); }); }); } });
   def({ id: 'ward', kind: 'rite', name: 'Bone Ward', lv: 9, cost: 30, cd: 18, icon: 'nb_ward', desc: 'Shards of bone wheel around you for fourteen seconds. Each blow that reaches you breaks one and loses two thirds of its force. When the ward ends, the shards left fly outward into everything near.', ranks: ['The ward lasts twenty seconds.', 'Nine shards instead of six.'],
     run: (sk, R) => { if (!K.spend(sk.cost)) return false; K.skillAnim(RAISEK(), 0.7, 0.4, () => { endWard(false); const n = R >= 3 ? 9 : 6, sh = [];
-      for (let i = 0; i < n; i++) { const m = new THREE.Mesh(GEO.shard, BONE); m.castShadow = true; scene.add(m); sh.push(m); }
+      for (let i = 0; i < n; i++) { const m = new THREE.Mesh(GEO.shard, BONE); m.castShadow = true; fxAdd(m); sh.push(m); }
       NB.ward = { sh, t: R >= 2 ? 20 : 14, pw: pow(R) }; K.SFX.bones(PL.pos); K.shock(PL.pos.x, PL.pos.z, 2, 0xe6dcc2, 0.4, 0.6); }); } });
   def({ id: 'plague', kind: 'rite', name: 'Withering Plague', lv: 11, cost: 34, cd: 16, icon: 'nb_plague', desc: 'A cloud of grave-rot hangs where you aim for eight seconds, eating at everything inside and slowing it. Whatever dies in the cloud gets up again as your Zombie.', ranks: ['The cloud lingers eleven seconds.', 'A wider, crueller cloud.'],
     run: (sk, R) => { const { p } = aimGround(20); if (!K.spend(sk.cost)) return false; K.skillAnim(CAST(), 0.55, 0.45, () => { const c = { p, r: R >= 3 ? 5.2 : 4, t: R >= 2 ? 11 : 8, acc: 0, pw: pow(R), puffT: 0 }; NB.clouds.push(c);
@@ -15417,7 +15422,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
 
   // ---- forbidden rites: their pages must be torn from the hands of the great ----
   def({ id: 'harvest', kind: 'forbidden', name: 'Soul Harvest', lv: 9, cost: 45, cd: 30, icon: 'nb_harvest', page: 'hag', desc: 'A great scythe of green soul-light sweeps once around you. Whatever it leaves on the edge of death, it takes: any foe below a quarter of its life dies outright. Each soul reaped returns essence and rises as a Wraith for thirty seconds.', ranks: ['The edge of death is a third of life, not a quarter.', 'Up to five reaped souls rise as wraiths, not three.'],
-    run: (sk, R) => { if (!K.spend(sk.cost)) return false; K.skillAnim(SLAMK(), 0.85, 0.5, () => { const p = PL.pos.clone(), y = gy(p.x, p.z), g = new THREE.Group(); g.position.set(p.x, y + 1.1, p.z); scene.add(g);
+    run: (sk, R) => { if (!K.spend(sk.cost)) return false; K.skillAnim(SLAMK(), 0.85, 0.5, () => { const p = PL.pos.clone(), y = gy(p.x, p.z), g = new THREE.Group(); g.position.set(p.x, y + 1.1, p.z); fxAdd(g);
       const s1 = new THREE.Mesh(GEO.sickle, addM(0x6aff5a, { opacity: 0.85 })), s2 = new THREE.Mesh(GEO.sickle2, addM(0xf0ffe0, { opacity: 1 })); for (const s of [s1, s2]) { s.rotation.x = Math.PI / 2; g.add(s); }
       K.fx(0.55, k => { g.rotation.y = -k * Math.PI * 2.2 + PL.yaw; s1.material.opacity = 0.85 * (1 - k * k); s2.material.opacity = 1 - k * k; for (let i = 0; i < 3; i++) { const a = -k * Math.PI * 2.2 + PL.yaw + Math.PI * 0.95; K.puff(new V3(p.x + Math.sin(a) * 2.6, y + 1.1, p.z + Math.cos(a) * 2.6), { c: 0x9aff7a, s0: 0.35, s1: 0.02, life: 0.4 }); } }, () => { scene.remove(g); s1.material.dispose(); s2.material.dispose(); });
       K.tone(900, 0.4, 'sawtooth', 0.03, 0, 200); K.hiss(0.5, 3000, 600, 0.2, 1.2, 'bandpass'); K.shock(p.x, p.z, 5.5, 0x6aff5a, 0.45, 0.8);
@@ -15434,7 +15439,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   def({ id: 'lich', kind: 'forbidden', name: 'Lich Form', lv: 14, cost: 70, cd: 120, icon: 'nb_lich', page: 'rimemother', desc: 'Step halfway through the Low Door and wear death like a crown. For twenty seconds your spells strike half again as hard, essence floods back into you, and blows land on you with only a little more than half their force.', ranks: ['The form holds twenty-five seconds.', 'It holds thirty, and your servants fight harder while it lasts.'],
     run: (sk, R) => { if (!K.spend(sk.cost)) return false; K.skillAnim(RAISEK(), 1.2, 0.5, () => { const dur = R >= 3 ? 30 : R >= 2 ? 25 : 20; NB.lich = nowS() + dur; NB.lichDur = dur; NB.lichR = R; addBuff('lich', 'Lich Form: +50% power', 0.5, dur);
       const p = PL.pos; K.shock(p.x, p.z, 6, 0x8affd0, 0.6, 0.9); K.light(new V3(p.x, gy(p.x, p.z) + 2, p.z), 0x8affd0, 10, 12, 1.2); shake = Math.max(shake, 0.08); K.SFX.frost(); K.tone(196, 1.4, 'sawtooth', 0.05, 0, 98); K.tone(147, 1.6, 'sine', 0.06, 0.1, 73);
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.1, 14, 20, 1, true), new THREE.MeshBasicMaterial({ map: TEX.beam, color: 0x8affd0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: DS })); col.position.set(p.x, gy(p.x, p.z) + 7, p.z); scene.add(col);
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.1, 14, 20, 1, true), new THREE.MeshBasicMaterial({ map: TEX.beam, color: 0x8affd0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: DS })); col.position.set(p.x, gy(p.x, p.z) + 7, p.z); fxAdd(col);
       K.fx(1.1, k => { col.material.opacity = 1 - k; col.scale.set(1 - k * 0.6, 1, 1 - k * 0.6); }, () => { scene.remove(col); col.geometry.dispose(); col.material.dispose(); });
       if (R >= 3) for (const m of K.alive()) m.dmgK *= 1.25, m._lichB = true; NB.lichL = K.light(PL.pos.clone(), 0x7affc0, 3, 7, dur, fol); }); } });
   def({ id: 'door', kind: 'forbidden', name: 'The Low Door', lv: 16, cost: 85, cd: 90, icon: 'nb_door', page: 'azhrakel', desc: 'Open the Low Door itself where you aim. A pit of green fire tears open, and a hand of bone as tall as a house reaches up and drags down everything standing on it. Those it kills come back through the door as your Wraiths.', ranks: ['The hand grips harder and the pit is wider.', 'Up to six of the taken return as wraiths for a full minute.'],
@@ -15444,7 +15449,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
       for (const e of K.foesNear(p, r)) { if (!e.dead) { e.stag = Math.max(e.stag || 0, e.boss ? 1.2 : 3); e.atk = null; K.slow(e, 4); } }
       K.fx(4.2, (k, dt, f) => { if (Math.random() < dt * 60) { const a = Math.random() * 6.28, rr = Math.random() * r; K.puff(new V3(p.x + Math.cos(a) * rr, y + 0.1, p.z + Math.sin(a) * rr), { c: Math.random() < 0.6 ? 0x5aff4a : 0x0a1a08, s0: 0.5, s1: 0.05, life: 0.9, v: new V3(0, 2 + Math.random() * 3, 0), normal: Math.random() < 0.3 }); }
         for (const e of K.foesNear(p, r + 1)) if (!e.boss && !e.dead) { const P = e.g.position; P.x += (p.x - P.x) * dt * 0.8; P.z += (p.z - P.z) * dt * 0.8; } });
-      const hand = makeHand(6.5); hand.position.set(p.x, y - 6, p.z); hand.rotation.y = Math.random() * 6.28; scene.add(hand); curl(hand, 0);
+      const hand = makeHand(6.5); hand.position.set(p.x, y - 6, p.z); hand.rotation.y = Math.random() * 6.28; fxAdd(hand); curl(hand, 0);
       K.fx(4.2, (k, dt, f) => { const T = f.t; const up = clamp((T - 0.6) / 0.7, 0, 1), cl = clamp((T - 1.6) / 0.35, 0, 1), dn = clamp((T - 2.6) / 1.2, 0, 1); hand.position.y = y - 6 + 6.2 * (1 - Math.pow(1 - up, 3)) - 7 * dn * dn; curl(hand, 0.15 + 0.85 * cl); hand.rotation.z = 0.08 * Math.sin(T * 3); },
         () => scene.remove(hand));
       K.fx(1.95, null, () => { shake = Math.max(shake, 0.18 * K.vfall(p)); K.SFX.boom(p, true); K.SFX.bones(p); K.shock(p.x, p.z, r + 1, 0x8aff6a, 0.6, 1); let n = 0; const cap = R >= 3 ? 6 : 4;
@@ -16181,17 +16186,17 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   // a claw-rake of light that sweeps across in front
   function slash(p, yaw, color, r, roll, dir, w = 1.8) {
     const g = new THREE.Group(); g.position.copy(p); g.rotation.set(0, yaw, 0, 'YXZ'); const g2 = grp(g); g2.rotation.z = roll || 0;
-    const m = new THREE.Mesh(new THREE.RingGeometry(r * 0.5, r, 30, 1, -PI / 2 - w / 2, w), addM(color, { opacity: 0.95 })); m.rotation.x = -PI / 2; g2.add(m); scene.add(g);
+    const m = new THREE.Mesh(new THREE.RingGeometry(r * 0.5, r, 30, 1, -PI / 2 - w / 2, w), addM(color, { opacity: 0.95 })); m.rotation.x = -PI / 2; g2.add(m); fxAdd(g);
     const m2 = new THREE.Mesh(new THREE.RingGeometry(r * 0.84, r * 0.97, 30, 1, -PI / 2 - w / 2, w), addM(0xffffff, { opacity: 0.9 })); m2.rotation.x = -PI / 2; m2.position.y = 0.005; g2.add(m2);
     K.fx(0.26, (k, dt) => { m.rotation.z = m2.rotation.z = (dir || 1) * (0.9 - k * 1.8) * 0.5; const s = 0.85 + 0.25 * k; g2.scale.setScalar(s); m.material.opacity = 0.95 * (1 - k); m2.material.opacity = 0.9 * (1 - k * k); },
       () => { scene.remove(g); for (const x of [m, m2]) { x.geometry.dispose(); x.material.dispose(); } });
   }
-  function ringSlash(p, r, color) { const m = new THREE.Mesh(new THREE.RingGeometry(r * 0.55, r, 48), addM(color, { opacity: 0.9 })); m.rotation.x = -PI / 2; m.position.copy(p); scene.add(m);
+  function ringSlash(p, r, color) { const m = new THREE.Mesh(new THREE.RingGeometry(r * 0.55, r, 48), addM(color, { opacity: 0.9 })); m.rotation.x = -PI / 2; m.position.copy(p); fxAdd(m);
     K.fx(0.35, k => { m.scale.setScalar(0.7 + 0.4 * k); m.material.opacity = 0.9 * (1 - k); m.rotation.z += 0.3; }, () => { scene.remove(m); m.geometry.dispose(); m.material.dispose(); }); }
   // leaves torn loose: real leaf cards that tumble outward and fall
   const LEAFM = () => [MAT.leaf, MAT.leafD, MAT.leafG, MAT.leafR];
   function leafCards(p, n, s = 1, up = 1) {
-    const L = []; for (let i = 0; i < n; i++) { const m = new THREE.Mesh(G.leaf, LEAFM()[i % 4]); m.userData.noOutline = true; const sz = (0.08 + Math.random() * 0.08) * s; m.scale.set(sz * 0.62, sz, 1); m.position.copy(p).add(K.rnd3(0.5 * s)); scene.add(m);
+    const L = []; for (let i = 0; i < n; i++) { const m = new THREE.Mesh(G.leaf, LEAFM()[i % 4]); m.userData.noOutline = true; const sz = (0.08 + Math.random() * 0.08) * s; m.scale.set(sz * 0.62, sz, 1); m.position.copy(p).add(K.rnd3(0.5 * s)); fxAdd(m);
       const a = Math.random() * 6.28, v = new V3(Math.cos(a) * rnd(1, 3.5) * s, rnd(1.5, 4) * up, Math.sin(a) * rnd(1, 3.5) * s); L.push({ m, v, w: new V3(rnd(-9, 9), rnd(-9, 9), rnd(-9, 9)) }); }
     K.fx(1.5, (k, dt) => { for (const o of L) { o.v.y -= 5 * dt; o.v.multiplyScalar(Math.max(0, 1 - 1.6 * dt)); if (o.v.y < -1.2) o.v.y = -1.2; o.m.position.addScaledVector(o.v, dt); o.m.rotation.x += o.w.x * dt; o.m.rotation.y += o.w.y * dt; o.m.rotation.z += o.w.z * dt; if (k > 0.6) o.m.scale.multiplyScalar(1 - dt * 4); } },
       () => { for (const o of L) scene.remove(o.m); });
@@ -16204,7 +16209,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     const n = Math.max(4, Math.round(a.distanceTo(b) * 2.2)), path = new THREE.CurvePath(); let prev = a.clone();
     for (let i = 1; i <= n; i++) { const q = a.clone().lerp(b, i / n); if (i < n) q.add(K.rnd3(0.45).clone()); path.add(new THREE.LineCurve3(prev, q)); prev = q; }
     const geo = new THREE.TubeGeometry(path, n * 2, w, 4, false), m = new THREE.Mesh(geo, addM(c, { opacity: 1 })), core = new THREE.Mesh(new THREE.TubeGeometry(path, n * 2, w * 0.4, 3, false), addM(0xffffff, { opacity: 1 }));
-    scene.add(m); scene.add(core); K.fx(life, k => { m.material.opacity = core.material.opacity = (1 - k) * (Math.random() < 0.2 ? 0.4 : 1); }, () => { for (const x of [m, core]) { scene.remove(x); x.geometry.dispose(); x.material.dispose(); } });
+    fxAdd(m); fxAdd(core); K.fx(life, k => { m.material.opacity = core.material.opacity = (1 - k) * (Math.random() < 0.2 ? 0.4 : 1); }, () => { for (const x of [m, core]) { scene.remove(x); x.geometry.dispose(); x.material.dispose(); } });
   }
   function skyBolt(p, c = 0xbfe8ff) { const top = p.clone().add(new V3(rnd(-2, 2), 16, rnd(-2, 2))); zap(top, p, c, 0.07, 0.3); zap(top.clone().lerp(p, 0.4), p.clone().add(K.rnd3(2).clone().setY(0)), c, 0.04, 0.2);
     K.light(p.clone().setY(p.y + 2), c, 10, 16, 0.35); K.shock(p.x, p.z, 2.4, c, 0.45, 0.9); sparks(p.clone().setY(p.y + 0.3), 16, 0xe8f8ff, 5, { s0: 0.25, life: 0.5 }); thunder(p); }
@@ -16251,7 +16256,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   function wolfHowl(A) { const p = FM.R.root.position.clone(), R = FM.Rk; rally(12); DR.howl = nowS() + 12; sHowl();
     for (const e of K.foesNear(p, 10)) { stagger(e, 0.9); K.slow(e, 3); }
     for (let i = 0; i < 3; i++) K.fx(0.25 * i + 0.01, null, () => K.shock(p.x, p.z, 9, 0xbfe0ff, 0.9, 0.45));
-    const moon = K.glowSprite(0xdfefff, 2.6, 0); moon.position.copy(p).add(new V3(0, 4, 0)); scene.add(moon); K.fx(2.2, k => { moon.material.opacity = Math.sin(k * PI) * 0.6; moon.position.y += 0.004; }, () => { scene.remove(moon); moon.material.dispose(); });
+    const moon = K.glowSprite(0xdfefff, 2.6, 0); moon.position.copy(p).add(new V3(0, 4, 0)); fxAdd(moon); K.fx(2.2, k => { moon.material.opacity = Math.sin(k * PI) * 0.6; moon.position.y += 0.004; }, () => { scene.remove(moon); moon.material.dispose(); });
     if (R >= 3) for (let i = 0; i < 2; i++) { const a = FM.yaw + PI + (i ? 0.7 : -0.7), m = summonOne('dr_ghost', p.x + Math.sin(a) * 3, p.z + Math.cos(a) * 3, {}); if (m) m.ttl = 15; }
     K.num(p.clone().setY(p.y + 2), 'The pack hunts!', '#cfe8ff', 15); }
   // ----- raven -----
@@ -16268,7 +16273,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     K.shock(p.x, p.z, 3.2, 0x9a7aff, 0.45, 0.8); sparks(p.clone().setY(p.y + 0.5), 18, 0x8a6aff, 4, { s0: 0.25, life: 0.6 }); for (let i = 0; i < 12; i++) K.puff(p.clone().add(K.rnd3(1).clone().setY(0.6)), { c: 0x1a1c2a, s0: 0.25, s1: 0.1, life: 1.0, v: K.rnd3(4).clone().setY(2), g: 4, normal: true, op: 0.8 });
     FM.vy = 6; FM.alt = Math.max(FM.alt, 0.3); sCaw(); K.SFX.boom(p, false); }
   function ravenMurder(A) { const R = FM.Rk, aim = K.aimInfo(40); const tgt = aim.e || null; const c0 = tgt ? tgt.g.position.clone() : aimGround(26); const dur = R >= 3 ? 10 : 7;
-    const crows = []; for (let i = 0; i < 7; i++) { const r = buildRaven({ s: 0.34, lite: true, eye: SPM(0xb89aff) }); scene.add(r.root); r.root.position.copy(FM.R.root.position).add(new V3(0, 1, 0)); crows.push({ r, a: i / 7 * 6.28, rr: rnd(1.2, 2.6), h: rnd(0.9, 2.2), sp: rnd(2.5, 4) * (i % 2 ? 1 : -1), beat: Math.random() * 6 }); }
+    const crows = []; for (let i = 0; i < 7; i++) { const r = buildRaven({ s: 0.34, lite: true, eye: SPM(0xb89aff) }); fxAdd(r.root); r.root.position.copy(FM.R.root.position).add(new V3(0, 1, 0)); crows.push({ r, a: i / 7 * 6.28, rr: rnd(1.2, 2.6), h: rnd(0.9, 2.2), sp: rnd(2.5, 4) * (i % 2 ? 1 : -1), beat: Math.random() * 6 }); }
     const c = c0.clone(); let acc = 0; sCaw(); K.fx(0.3, null, sCaw);
     K.fx(dur, (k, dt, f) => { if (tgt && !tgt.dead) c.lerp(tgt.g.position, Math.min(1, dt * 4)); const leave = k > 0.9 ? (k - 0.9) / 0.1 : 0;
       for (const o of crows) { o.a += o.sp * dt / o.rr; o.beat += dt * 15; const P = o.r.root.position, want = _c.set(c.x + Math.cos(o.a) * o.rr, gy(c.x, c.z) + o.h + leave * 14 + 0.3 * Math.sin(o.beat * 0.3), c.z + Math.sin(o.a) * o.rr); P.lerp(want, Math.min(1, dt * (f.t < 0.6 ? 2.5 : 6))); o.r.root.rotation.y = o.a + (o.sp > 0 ? 0 : PI); animRaven(o.r, { fly: 1, beat: o.beat, flapA: 1, mb: 1, ph: 0, bank: o.sp > 0 ? -0.4 : 0.4 }, dt, nowS()); }
@@ -16283,7 +16288,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     for (const e of K.foesNear(p, r)) { hitE(e, [30, 40], rgain(), true); stagger(e, 1.5); knock(e, p, 5); }
     K.shock(p.x, p.z, r + 1, 0xd8c890, 0.6, 0.9); K.fx(0.15, null, () => K.shock(p.x, p.z, r * 0.6, 0x9aff5a, 0.5, 0.7)); dust(p, 24, 1.0, 7); K.decal(p.x, p.z, 3, 0x2a1a0a, TEX.ringSoft, 6, { op: 0.5 });
     rocks(p, 12, r * 0.7); SHAKE(0.22 * vf(p)); K.SFX.boom(p, true); sWood(true); }
-  function rocks(p, n, r) { const L = []; for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, rr = Math.random() * r, m = new THREE.Mesh(G.blob, toonM(0x6e6458)); m.scale.setScalar(rnd(0.08, 0.18)); m.position.set(p.x + Math.cos(a) * rr, gy(p.x + Math.cos(a) * rr, p.z + Math.sin(a) * rr), p.z + Math.sin(a) * rr); scene.add(m); L.push({ m, v: new V3(Math.cos(a) * 1.5, rnd(4, 7), Math.sin(a) * 1.5), y0: m.position.y }); }
+  function rocks(p, n, r) { const L = []; for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, rr = Math.random() * r, m = new THREE.Mesh(G.blob, toonM(0x6e6458)); m.scale.setScalar(rnd(0.08, 0.18)); m.position.set(p.x + Math.cos(a) * rr, gy(p.x + Math.cos(a) * rr, p.z + Math.sin(a) * rr), p.z + Math.sin(a) * rr); fxAdd(m); L.push({ m, v: new V3(Math.cos(a) * 1.5, rnd(4, 7), Math.sin(a) * 1.5), y0: m.position.y }); }
     K.fx(1.4, (k, dt) => { for (const o of L) { o.v.y -= 16 * dt; o.m.position.addScaledVector(o.v, dt); o.m.rotation.x += dt * 6; if (o.m.position.y < o.y0) { o.m.position.y = o.y0; o.v.set(0, 0, 0); } } }, () => { for (const o of L) scene.remove(o.m); }); }
   // ----- storm elk -----
   function elkGore(A) { const p = fp(1.3), n = arcFoes(p, FM.yaw, 2.3, 0.05);
@@ -16298,7 +16303,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     const p = FM.R.root.position; for (const e of K.foesNear(p, 1.8)) { if (A.hit.has(e)) continue; A.hit.add(e); hitE(e, [26, 34], rgain(), true); stagger(e, 0.6); const side = (e.g.position.x - p.x) * f.z - (e.g.position.z - p.z) * f.x > 0 ? 1 : -1; if (!e.boss) e.kb = new V3(f.z * side * 6 + f.x * 3, 0, -f.x * side * 6 + f.z * 3); sparks(e.g.position.clone().setY(e.g.position.y + 1), 10, 0xbfe8ff, 3, { s0: 0.2, life: 0.4 }); }
     if (Math.random() < dt * 30) { const q = p.clone().add(K.rnd3(1.2)); q.y = p.y + rnd(0.3, 1.8); K.puff(q, { c: 0xbfe8ff, s0: 0.25, s1: 0.02, life: 0.3 }); } if (Math.random() < dt * 8) zap(p.clone().add(new V3(0, 2.2, 0)), p.clone().add(K.rnd3(3).clone().setY(0.2)), 0xbfe8ff, 0.025, 0.12); }
   function elkStorm(A) { const p = FM.R.root.position.clone(), R = FM.Rk, n = R >= 3 ? 10 : 7; K.light(p.clone().setY(p.y + 6), 0x9ac8ff, 8, 30, 2.8); thunder(p);
-    const cloud = new THREE.Mesh(new THREE.CircleGeometry(9, 40), new THREE.MeshBasicMaterial({ color: 0x1a2230, transparent: true, opacity: 0, depthWrite: false, side: DS })); cloud.rotation.x = PI / 2; cloud.position.copy(p).setY(p.y + 13); scene.add(cloud);
+    const cloud = new THREE.Mesh(new THREE.CircleGeometry(9, 40), new THREE.MeshBasicMaterial({ color: 0x1a2230, transparent: true, opacity: 0, depthWrite: false, side: DS })); cloud.rotation.x = PI / 2; cloud.position.copy(p).setY(p.y + 13); fxAdd(cloud);
     K.fx(3.2, k => { cloud.material.opacity = Math.sin(k * PI) * 0.55; cloud.rotation.z += 0.004; }, () => { scene.remove(cloud); cloud.geometry.dispose(); cloud.material.dispose(); });
     for (let i = 0; i < n; i++) K.fx(0.25 + i * 0.28, null, () => { const foes = K.foesNear(p, 13); let q; if (foes.length) { const e = foes[Math.floor(Math.random() * foes.length)]; q = e.g.position.clone(); } else { const a = Math.random() * 6.28, r = rnd(3, 10); q = new V3(p.x + Math.cos(a) * r, 0, p.z + Math.sin(a) * r); } q.y = gy(q.x, q.z);
       skyBolt(q); for (const e of K.foesNear(q, 1.8)) { hitE(e, [30, 40], rgain(), true); stagger(e, 0.5); } SHAKE(0.06 * vf(q)); }); }
@@ -16503,7 +16508,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   // ================= RITES OF THE GROVE =================
   const THORNM = toonM(0xc8b890), BRIARM = toonM(0x2e4a1a), BRIARM2 = toonM(0x46682a);
   function rootsAt(p, r, dur, pw, R) {
-    p = p.clone(); p.y = gy(p.x, p.z); const g = new THREE.Group(); g.position.copy(p); scene.add(g); const n = Math.round(5 + r * 2.4), parts = [];
+    p = p.clone(); p.y = gy(p.x, p.z); const g = new THREE.Group(); g.position.copy(p); fxAdd(g); const n = Math.round(5 + r * 2.4), parts = [];
     for (let i = 0; i < n; i++) { const a = i / n * 6.28 + Math.random() * 0.5, rr = r * (0.3 + Math.random() * 0.65), x = Math.cos(a) * rr, z = Math.sin(a) * rr, h = rnd(0.9, 1.7), sd = Math.random() < 0.5 ? 1 : -1;
       const pts = [[x, -0.3, z], [x * 0.95, h * 0.35, z * 0.95], [x * 0.8 + sd * 0.2 * Math.sin(a), h * 0.75, z * 0.8 - sd * 0.2 * Math.cos(a)], [x * 0.55, h, z * 0.55]]; const rt = new THREE.Group(); g.add(rt);
       mesh(taper(pts, 0.1, 0.012, 12, 6, 0.15), i % 2 ? MAT.bark : MAT.barkD, rt);
@@ -16522,7 +16527,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     add(W.spine, [0, 0.32, 0.15], [0.12, 0.05, 0.1], [PI / 2 - 0.2, 0, 0]); add(W.spine, [0, 0.36, -0.14], [0.15, 0.05, 0.12], [-PI / 2 + 0.2, 0, 0]); add(W.spine, [0.11, 0.18, 0.12], [0.07, 0.04, 0.07], [PI / 2 - 0.1, 0, -0.4]); add(W.spine, [-0.11, 0.18, 0.12], [0.07, 0.04, 0.07], [PI / 2 - 0.1, 0, 0.4]);
     for (const s of [1, -1]) { add(W.ua[s], [0.06 * s, -0.12, 0], [0.06, 0.035, 0.07], [0, 0, -PI / 2 * s]); add(W.fa[s], [0.05 * s, -0.12, 0.01], [0.05, 0.03, 0.06], [0, 0, -PI / 2 * s]); add(W.th[s], [0, -0.15, 0.08], [0.07, 0.035, 0.06], [PI / 2, 0, 0]); } }
   function plantGrove(p, R) {
-    const dur = R >= 2 ? 11 : 8, r = 5.5, g = new THREE.Group(); p = p.clone(); p.y = gy(p.x, p.z); g.position.copy(p); scene.add(g);
+    const dur = R >= 2 ? 11 : 8, r = 5.5, g = new THREE.Group(); p = p.clone(); p.y = gy(p.x, p.z); g.position.copy(p); fxAdd(g);
     mesh(taper([[0, -0.1, 0], [0.05, 0.6, 0.02], [-0.03, 1.2, 0.0], [0.02, 1.6, 0.03]], 0.13, 0.04, 12, 7, 0.1), MAT.bark, g);
     for (const [a, y] of [[0.5, 0.9], [2.6, 1.15], [4.4, 1.3]]) mesh(taper([[0, y, 0], [Math.cos(a) * 0.3, y + 0.25, Math.sin(a) * 0.3], [Math.cos(a) * 0.5, y + 0.55, Math.sin(a) * 0.5]], 0.04, 0.01, 6, 5), MAT.bark, g);
     for (let i = 0; i < 5; i++) { const a = i / 5 * 6.28; mesh(taper([[0, 0.2, 0], [Math.cos(a) * 0.2, 0.02, Math.sin(a) * 0.2], [Math.cos(a) * 0.42, -0.06, Math.sin(a) * 0.42]], 0.05, 0.01, 6, 5), MAT.bark, g); }
@@ -16537,9 +16542,9 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   }
   function moonBeam(at, pw, big) {
     at.y = gy(at.x, at.z); const mat = new THREE.MeshBasicMaterial({ map: TEX.beam, color: 0xbfd8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: DS });
-    const col = new THREE.Mesh(new THREE.CylinderGeometry(big ? 0.85 : 0.6, big ? 1.05 : 0.75, 18, 24, 1, true), mat); col.position.set(at.x, at.y + 9, at.z); scene.add(col);
-    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 18, 12, 1, true), mat.clone()); core.material.color.set(0xffffff); core.position.copy(col.position); scene.add(core);
-    const moon = K.glowSprite(0xe8f0ff, big ? 3.2 : 2.2, 0); moon.position.set(at.x, at.y + 15, at.z); scene.add(moon);
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(big ? 0.85 : 0.6, big ? 1.05 : 0.75, 18, 24, 1, true), mat); col.position.set(at.x, at.y + 9, at.z); fxAdd(col);
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.3, 18, 12, 1, true), mat.clone()); core.material.color.set(0xffffff); core.position.copy(col.position); fxAdd(core);
+    const moon = K.glowSprite(0xe8f0ff, big ? 3.2 : 2.2, 0); moon.position.set(at.x, at.y + 15, at.z); fxAdd(moon);
     K.fx(1.0, k => { const w = k < 0.12 ? k / 0.12 : 1 - (k - 0.12) / 0.88; col.scale.set(w * 1.1 + 0.1, 1, w * 1.1 + 0.1); core.scale.set(w + 0.1, 1, w + 0.1); col.material.opacity = w; core.material.opacity = w; moon.material.opacity = w * 0.8; col.rotation.y += 0.05; },
       () => { for (const m of [col, core, moon]) { scene.remove(m); m.geometry && m.geometry !== undefined && m.isMesh && m.geometry.dispose(); m.material.dispose(); } });
     K.shock(at.x, at.z, big ? 3.2 : 2.2, 0xbfd8ff, 0.5, 0.9); K.decal(at.x, at.z, big ? 1.6 : 1.1, 0xbfd8ff, TEX.runes, 1.4, { spin: 2, op: 0.85 }); K.light(new V3(at.x, at.y + 2, at.z), 0xbfd8ff, big ? 8 : 5, 12, 0.7);
@@ -16547,7 +16552,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     for (const e of K.foesNear(at, big ? 1.9 : 1.4)) { hitE(e, big ? [22, 30] : [14, 20], pw); dot(e, 6, 1, Math.max(1, Math.round(3 * pw)), 'moon'); }
   }
   function brambleWall(p, yaw, L, dur, pw) {
-    p = p.clone(); const ax = new V3(Math.cos(yaw), 0, -Math.sin(yaw)), nrm = new V3(Math.sin(yaw), 0, Math.cos(yaw)), g = new THREE.Group(); scene.add(g); const n = Math.max(4, Math.round(L / 0.55)), segs = [];
+    p = p.clone(); const ax = new V3(Math.cos(yaw), 0, -Math.sin(yaw)), nrm = new V3(Math.sin(yaw), 0, Math.cos(yaw)), g = new THREE.Group(); fxAdd(g); const n = Math.max(4, Math.round(L / 0.55)), segs = [];
     for (let i = 0; i < n; i++) { const u = i / (n - 1) - 0.5, q = p.clone().addScaledVector(ax, u * L); q.y = gy(q.x, q.z); const c = grp(g, [q.x, q.y, q.z]); c.rotation.y = Math.random() * 6.28;
       mesh(G.blob, i % 2 ? BRIARM : BRIARM2, c, [0, 0.42, 0], [0.42, 0.5, 0.38]); mesh(G.blob, BRIARM, c, [0.15, 0.85, 0.1], [0.3, 0.3, 0.28]); mesh(G.blob, BRIARM2, c, [-0.18, 0.7, -0.12], [0.26, 0.26, 0.24]);
       for (let j = 0; j < 10; j++) { const a = Math.random() * 6.28, h = rnd(0.2, 1.05), rr = 0.38 - Math.abs(h - 0.6) * 0.15; const th = mesh(G.thorn, THORNM, c, [Math.cos(a) * rr, h, Math.sin(a) * rr], [1.2, 1.4, 1.2], null, true); th.lookAt(c.localToWorld(new V3(Math.cos(a) * 2, h, Math.sin(a) * 2))); th.rotateX(PI / 2); }
@@ -16558,7 +16563,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     DR.walls.push({ p, ax, nrm, L, t: dur, dur, g, segs, acc: 0, pw, side: new Map() });
   }
   function sanctuary(p, R) {
-    const dur = R >= 2 ? 15 : 12, r = 6.5, g = new THREE.Group(); p = p.clone(); p.y = gy(p.x, p.z); scene.add(g); const trees = [];
+    const dur = R >= 2 ? 15 : 12, r = 6.5, g = new THREE.Group(); p = p.clone(); p.y = gy(p.x, p.z); fxAdd(g); const trees = [];
     for (let i = 0; i < 8; i++) { const a = i / 8 * 6.28, x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r, t = grp(g, [x, gy(x, z), z]);
       if (i % 2) { mesh(G.blob, toonM(0x8a8a80), t, [0, 0.7, 0], [0.32, 0.8, 0.26]); mossy(t, 3, [0, 1.3, 0], 0.3, 0.1); mesh(new THREE.TorusGeometry(0.16, 0.025, 4, 14), MAT.sapG, t, [0, 0.9, 0.25], null, null, true); }
       else { mesh(taper([[0, -0.1, 0], [0.04, 0.8, 0], [-0.02, 1.5, 0.02]], 0.1, 0.04, 10, 6, 0.1), MAT.bark, t); mesh(G.blob, MAT.canopyL, t, [0, 1.75, 0], [0.5, 0.42, 0.5]); leaves(t, 10, [0, 1.7, 0], 0.8, 0.16, [MAT.leaf, MAT.leafG]); }
@@ -16570,7 +16575,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   }
   function endSanct() { const S = DR.sanct; if (!S) return; DR.sanct = null; const g = S.g; K.fx(0.6, k => { for (const t of S.trees) t.scale.setScalar(Math.max(0.01, 1 - k)); }, () => disposeRig(g)); }
   function hurricane(R, pw) {
-    const dur = R >= 3 ? 10 : 8, r = 7, g = new THREE.Group(); scene.add(g); const bits = [];
+    const dur = R >= 3 ? 10 : 8, r = 7, g = new THREE.Group(); fxAdd(g); const bits = [];
     for (let i = 0; i < 56; i++) { const m = new THREE.Mesh(G.leaf, LEAFM()[i % 4]); m.userData.noOutline = true; const s = rnd(0.12, 0.22); m.scale.set(s * 0.62, s, 1); g.add(m); bits.push({ m, a: Math.random() * 6.28, r: rnd(1.4, r), y: rnd(0.2, 4.2), w: rnd(2.2, 4) * (1 + 1 / rnd(1.4, r)), sp: new V3(rnd(-6, 6), rnd(-6, 6), rnd(-6, 6)) }); }
     for (let i = 0; i < 18; i++) { const m = new THREE.Mesh(new THREE.ConeGeometry(0.025, 0.5, 4), addM(0xe8ffb0, { opacity: 0.8 })); m.rotation.z = PI / 2; const h = grp(g); h.add(m); bits.push({ m: h, a: Math.random() * 6.28, r: rnd(2, r), y: rnd(0.4, 3), w: rnd(3.5, 5), thorn: true }); }
     DR.storms.push({ g, bits, t: dur, dur, r, acc: 0, zacc: 0, sacc: 0, pw });
@@ -16583,7 +16588,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     K.fx(4.3, null, () => star(p, pw, true));
   }
   function star(q, pw, big) {
-    const from = q.clone().add(new V3(big ? 6 : 4, big ? 30 : 24, big ? -4 : -3)), s = K.glowSprite(big ? 0xfff2c0 : 0xffffff, big ? 4 : 1.4, 1), core = new THREE.Mesh(G.star, addM(0xffffff, { opacity: 1 })); core.scale.setScalar(big ? 2.2 : 0.9); scene.add(s); scene.add(core);
+    const from = q.clone().add(new V3(big ? 6 : 4, big ? 30 : 24, big ? -4 : -3)), s = K.glowSprite(big ? 0xfff2c0 : 0xffffff, big ? 4 : 1.4, 1), core = new THREE.Mesh(G.star, addM(0xffffff, { opacity: 1 })); core.scale.setScalar(big ? 2.2 : 0.9); fxAdd(s); fxAdd(core);
     const T = big ? 0.8 : 0.5; K.fx(T, (k, dt) => { const e = k * k; s.position.lerpVectors(from, q, e); core.position.copy(s.position); core.rotation.x += dt * 9; core.rotation.y += dt * 7; if (Math.random() < 0.9) K.puff(s.position.clone(), { c: big ? 0xffe8a0 : 0xd8e8ff, s0: big ? 1.0 : 0.45, s1: 0.05, life: 0.5 }); },
       () => { scene.remove(s); scene.remove(core); s.material.dispose(); core.material.dispose(); const r = big ? 5.5 : 2.2;
         for (const e of K.foesNear(q, r)) { hitE(e, big ? [75, 100] : [30, 40], pw, true); stagger(e, big ? 1.6 : 0.5); if (big) knock(e, q, 6); }
@@ -16735,7 +16740,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     K.tone(147, dur, 'sine', 0.05, 0, 220); K.tone(220, dur, 'sine', 0.035, 0.6, 330); K.light(p.clone().setY(p.y + 1.5), k === 'ring' ? 0xffe8a0 : 0xb4ff5a, 6, 14, dur + 0.5);
     K.fx(dur, (kk, dt) => { if (Math.random() < dt * 40) { const a = Math.random() * 6.28, r = rnd(2, 5), q = new V3(p.x + Math.cos(a) * r, p.y + rnd(0.2, 2.5), p.z + Math.sin(a) * r); K.puff(q, { c: k === 'ring' ? 0xfff0c0 : 0xc8ff7a, s0: 0.16, s1: 0.03, life: 0.9, v: p.clone().setY(p.y + 1).sub(q).multiplyScalar(1.1) }); } S.gl.material.opacity = 0.3 + 0.6 * kk; S.gl.scale.setScalar(2.4 + 2 * kk); },
       () => { DR.commune = null; if (PL.dead) return; S.gl.material.opacity = 0.15; K.shock(p.x, p.z, 7, k === 'ring' ? 0xffe8a0 : 0x9aff5a, 0.9, 0.9); K.burst(p.clone().setY(p.y + 1), k === 'ring' ? 0xfff0c0 : 0xc8ff7a, 50, 6, { s0: 0.4, life: 1.2 }); leafCards(p.clone().setY(p.y + 1), 20, 1.5);
-        if (k === 'ring') { for (let i = 0; i < 6; i++) K.fx(i * 0.2, null, () => { const q = p.clone().add(new V3(rnd(-6, 6), 0, rnd(-6, 6))); const s = K.glowSprite(0xffffff, 1.2, 1); scene.add(s); const f = q.clone().add(new V3(3, 20, -2)); K.fx(0.5, k2 => s.position.lerpVectors(f, q.setY(gy(q.x, q.z)), k2 * k2), () => { scene.remove(s); K.burst(q.clone().setY(q.y + 0.3), 0xfff0c0, 12, 3, { s0: 0.2 }); }); });
+        if (k === 'ring') { for (let i = 0; i < 6; i++) K.fx(i * 0.2, null, () => { const q = p.clone().add(new V3(rnd(-6, 6), 0, rnd(-6, 6))); const s = K.glowSprite(0xffffff, 1.2, 1); fxAdd(s); const f = q.clone().add(new V3(3, 20, -2)); K.fx(0.5, k2 => s.position.lerpVectors(f, q.setY(gy(q.x, q.z)), k2 * k2), () => { scene.remove(s); K.burst(q.clone().setY(q.y + 0.3), 0xfff0c0, 12, 3, { s0: 0.2 }); }); });
           grantSeed('ring', 'The stones remember. The stars came down here once to listen; now they will come when you call.'); }
         else { K.tone(41, 2.5, 'sawtooth', 0.08, 0, 30); SHAKE(0.12); grantSeed('heart', 'Under the roots something vast turns over in its sleep and opens one green eye. It has lent you its shape.'); } });
   }
@@ -17291,7 +17296,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   // a spinning, glowing rune circle on the ground. o: { kind, spin, grow, op, rise, follow }
   FX.rune = (p, r, color, life, o = {}) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), add(color, { map: runeTex(o.kind), opacity: 0, polygonOffset: true, polygonOffsetFactor: -4 }));
-    m.rotation.x = -Math.PI / 2; m.position.copy(ground(p, o.lift || 0.08)); m.scale.setScalar(r * 0.2); m.renderOrder = 4; scene.add(m); const op = o.op ?? 0.95, spin = o.spin ?? 0.8;
+    m.rotation.x = -Math.PI / 2; m.position.copy(ground(p, o.lift || 0.08)); m.scale.setScalar(r * 0.2); m.renderOrder = 4; fxAdd(m); const op = o.op ?? 0.95, spin = o.spin ?? 0.8;
     K.fx(life, (k, dt) => { const kin = Math.min(1, k * life / 0.25); m.scale.setScalar(r * (0.2 + 0.8 * (1 - Math.pow(1 - kin, 3))) * (1 + (o.grow || 0) * k)); m.material.opacity = op * kin * Math.min(1, (1 - k) * 4); m.rotation.z += spin * dt; if (o.follow) m.position.copy(ground(o.follow, o.lift || 0.08)); if (o.rise) m.position.y += o.rise * k; }, () => { scene.remove(m); m.geometry.dispose(); m.material.dispose(); });
     return m;
   };
@@ -17299,8 +17304,8 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   FX.ring = (p, r, color, life = 0.5, op = 0.9) => K.shock(p.x, p.z, r, color, life, op);
   // a column of light (pillar) standing on the ground
   FX.pillar = (p, r, h, color, life, o = {}) => {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * (o.flare || 1.15), h, 24, 1, true), add(color, { map: VGRAD, opacity: 0 })); m.position.copy(ground(p, h / 2)); scene.add(m);
-    const core = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.35, r * 0.4, h, 12, 1, true), add(o.core || 0xffffff, { map: VGRAD, opacity: 0 })); core.position.copy(m.position); scene.add(core);
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * (o.flare || 1.15), h, 24, 1, true), add(color, { map: VGRAD, opacity: 0 })); m.position.copy(ground(p, h / 2)); fxAdd(m);
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.35, r * 0.4, h, 12, 1, true), add(o.core || 0xffffff, { map: VGRAD, opacity: 0 })); core.position.copy(m.position); fxAdd(core);
     K.fx(life, k => { const a = Math.min(1, k * 8) * Math.pow(1 - k, 1.3); m.material.opacity = (o.op ?? 0.75) * a; core.material.opacity = 0.9 * a; const sx = 1 + (o.widen ?? 0.4) * k; m.scale.set(sx, 1, sx); core.scale.set(1 - 0.6 * k, 1, 1 - 0.6 * k); m.rotation.y += 0.05; },
       () => { for (const x of [m, core]) { scene.remove(x); x.geometry.dispose(); x.material.dispose(); } });
     K.light(ground(p, 1.5), color, o.light ?? 7, Math.max(8, h), Math.min(life, 0.8));
@@ -17309,7 +17314,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   FX.beam = (a, b, color, w = 0.12, life = 0.35, o = {}) => {
     const d = b.clone().sub(a), L = d.length(); const geo = new THREE.CylinderGeometry(1, 1, 1, 10, 1, true); geo.translate(0, 0.5, 0); geo.rotateX(Math.PI / 2);
     const m = new THREE.Mesh(geo, add(color, { opacity: 0 })), c = new THREE.Mesh(geo, add(0xffffff, { opacity: 0 }));
-    for (const x of [m, c]) { x.position.copy(a); x.lookAt(b); scene.add(x); } m.scale.set(w, w, L); c.scale.set(w * 0.35, w * 0.35, L);
+    for (const x of [m, c]) { x.position.copy(a); x.lookAt(b); fxAdd(x); } m.scale.set(w, w, L); c.scale.set(w * 0.35, w * 0.35, L);
     K.fx(life, k => { const al = Math.min(1, k * 12) * (1 - k); m.material.opacity = (o.op ?? 0.7) * al; c.material.opacity = al; const s = 1 + k * (o.swell ?? 0.6); m.scale.set(w * s, w * s, L); }, () => { for (const x of [m, c]) { scene.remove(x); x.material.dispose(); } geo.dispose(); });
   };
   // a forked lightning bolt between two points; returns nothing
@@ -17326,7 +17331,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     const geo = new THREE.RingGeometry(r - w, r, 40, 1, 0, arc); const uv = geo.attributes.uv, pos = geo.attributes.position;
     for (let i = 0; i < uv.count; i++) { const a = Math.atan2(pos.getY(i), pos.getX(i)); uv.setXY(i, dir > 0 ? (a < 0 ? a + Math.PI * 2 : a) / arc : 1 - (a < 0 ? a + Math.PI * 2 : a) / arc, (Math.hypot(pos.getX(i), pos.getY(i)) - (r - w)) / w); }
     const m = new THREE.Mesh(geo, add(color, { map: SLASHT, opacity: 0 })), g = new THREE.Group(); g.add(m); m.rotation.x = -Math.PI / 2;
-    g.position.set(c.x, (o.y ?? (gy(c.x, c.z) + 1.1)), c.z); g.rotation.order = 'YXZ'; g.rotation.y = yaw + Math.PI / 2 - arc / 2 * dir + (o.yawOff || 0); g.rotation.z = o.tilt || 0; scene.add(g);
+    g.position.set(c.x, (o.y ?? (gy(c.x, c.z) + 1.1)), c.z); g.rotation.order = 'YXZ'; g.rotation.y = yaw + Math.PI / 2 - arc / 2 * dir + (o.yawOff || 0); g.rotation.z = o.tilt || 0; fxAdd(g);
     const r0 = g.rotation.y;
     K.fx(life, k => { m.material.opacity = Math.min(1, k * 10) * Math.pow(1 - k, 1.5) * (o.op ?? 1); g.rotation.y = r0 + dir * 0.35 * k; m.scale.setScalar(1 + 0.12 * k); }, () => { scene.remove(g); geo.dispose(); m.material.dispose(); });
     return g;
@@ -17341,9 +17346,9 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   // shake the camera (0..0.3)
   FX.shake = a => { try { shake = Math.max(shake, a); } catch (_) {} };
   // a glow sprite that follows an object for a while
-  FX.glow = (obj, color, size, life, o = {}) => { const s = K.glowSprite(color, size, o.op ?? 0.8); scene.add(s); K.fx(life, k => { const P = obj.position || obj; s.position.set(P.x, (o.y != null ? gy(P.x, P.z) + o.y : P.y), P.z); s.material.opacity = (o.op ?? 0.8) * Math.min(1, k * 8) * (1 - k); s.scale.setScalar(size * (1 + (o.grow || 0) * k)); }, () => { scene.remove(s); s.material.dispose(); }); return s; };
+  FX.glow = (obj, color, size, life, o = {}) => { const s = K.glowSprite(color, size, o.op ?? 0.8); fxAdd(s); K.fx(life, k => { const P = obj.position || obj; s.position.set(P.x, (o.y != null ? gy(P.x, P.z) + o.y : P.y), P.z); s.material.opacity = (o.op ?? 0.8) * Math.min(1, k * 8) * (1 - k); s.scale.setScalar(size * (1 + (o.grow || 0) * k)); }, () => { scene.remove(s); s.material.dispose(); }); return s; };
   // a dome / sphere shell of light
-  FX.dome = (p, r, color, life, o = {}) => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, o.half === false ? Math.PI : Math.PI / 2), add(color, { opacity: 0 })); m.position.copy(ground(p, 0)); m.scale.setScalar(r * 0.3); scene.add(m);
+  FX.dome = (p, r, color, life, o = {}) => { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 16, 0, Math.PI * 2, 0, o.half === false ? Math.PI : Math.PI / 2), add(color, { opacity: 0 })); m.position.copy(ground(p, 0)); m.scale.setScalar(r * 0.3); fxAdd(m);
     K.fx(life, k => { const kin = Math.min(1, k * life / 0.2); m.scale.setScalar(r * (0.3 + 0.7 * kin)); m.material.opacity = (o.op ?? 0.3) * kin * Math.min(1, (1 - k) * 3); if (o.follow) m.position.copy(ground(o.follow, 0)); }, () => { scene.remove(m); m.geometry.dispose(); m.material.dispose(); }); return m; };
   // a projectile with a glowing core and trail, on the class kit's own launcher. o: everything K.launch takes, plus color/size/coreMesh
   FX.orb = (color, size = 0.2, core = 0xffffff) => { const g = new THREE.Group(); g.add(new THREE.Mesh(new THREE.SphereGeometry(size * 0.55, 12, 8), new THREE.MeshBasicMaterial({ color: core }))); const s = K.glowSprite(color, size * 6, 0.9); g.add(s); return g; };
@@ -17576,7 +17581,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   function wave(p, dir, o) {
     const r = o.r || 1.6, geo = crescentGeo(r, o.w || 0.55, o.arc || 2.3), g = new THREE.Group(); g.rotation.order = 'YXZ';
     const m1 = new THREE.Mesh(geo, FX.addMat(o.color, { map: WAVET, opacity: 0 })), m2 = new THREE.Mesh(geo, FX.addMat(0xffffff, { map: WAVET, opacity: 0 })); m2.scale.set(0.97, 1, 0.9); g.add(m1, m2);
-    const st = p.clone(), L = o.range || 12, life = L / (o.speed || 24), hitS = new Set(); g.rotation.y = Math.atan2(dir.x, dir.z); g.rotation.z = o.tilt || 0; scene.add(g); let acc = 0;
+    const st = p.clone(), L = o.range || 12, life = L / (o.speed || 24), hitS = new Set(); g.rotation.y = Math.atan2(dir.x, dir.z); g.rotation.z = o.tilt || 0; fxAdd(g); let acc = 0;
     X.fx(life, (k, dt) => { const d = L * k; g.position.set(st.x + dir.x * d, 0, st.z + dir.z * d); g.position.y = gy(g.position.x, g.position.z) + (o.y ?? 1.0);
       const a = Math.min(1, k * 10) * (1 - k * k); m1.material.opacity = 0.95 * a; m2.material.opacity = 0.8 * a; g.scale.setScalar(1 + k * (o.grow ?? 0.4));
       const c = g.position.clone().addScaledVector(dir, r * 0.7 * g.scale.x);
@@ -17590,13 +17595,13 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   const ROCKG = new THREE.ConeGeometry(0.32, 1.3, 5), ROCKM = new THREE.MeshLambertMaterial({ color: 0x5a4c40, flatShading: true }), ROCKH = new THREE.MeshBasicMaterial({ color: 0xff7a28 });
   function spike(p, s = 1, hold = 1.0) {
     const g = new THREE.Group(), m = new THREE.Mesh(ROCKG, ROCKM), h = new THREE.Mesh(ROCKG, ROCKH); h.scale.set(0.55, 0.5, 0.55); h.position.y = -0.2; g.add(m, h);
-    g.position.copy(gp(p, -0.1)); g.rotation.set((Math.random() - 0.5) * 0.7, Math.random() * 6, (Math.random() - 0.5) * 0.7); scene.add(g); const sc = s * (0.7 + Math.random() * 0.6), L = 0.14 + hold + 0.5;
+    g.position.copy(gp(p, -0.1)); g.rotation.set((Math.random() - 0.5) * 0.7, Math.random() * 6, (Math.random() - 0.5) * 0.7); fxAdd(g); const sc = s * (0.7 + Math.random() * 0.6), L = 0.14 + hold + 0.5;
     X.fx(L, k => { const t = k * L; const u = t < 0.14 ? t / 0.14 : t < 0.14 + hold ? 1 : 1 - (t - 0.14 - hold) / 0.5; g.scale.set(sc, sc * Math.max(0.01, u), sc); g.position.y = gy(g.position.x, g.position.z) - 0.1 + 0.45 * sc * u - (1 - u) * 0.4; }, () => scene.remove(g));
   }
   // the stance aura: one ground ring we own, shown while a stance is held
   const AURA = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), FX.addMat(0xffffff, { map: FX.runeTex('war'), opacity: 0, polygonOffset: true, polygonOffsetFactor: -4 }));
-  AURA.rotation.x = -Math.PI / 2; AURA.renderOrder = 4; AURA.visible = false; scene.add(AURA);
-  const HALO = X.glowSprite(0xffe08a, 1.1, 0); HALO.visible = false; scene.add(HALO);
+  AURA.rotation.x = -Math.PI / 2; AURA.renderOrder = 4; AURA.visible = false; fxAdd(AURA);
+  const HALO = X.glowSprite(0xffe08a, 1.1, 0); HALO.visible = false; fxAdd(HALO);
 
   // ================= POSES =================
   const G = () => GUARD;
@@ -17759,7 +17764,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   function throwShield(f, R) {
     const m = shieldMesh(), from = X.handPos(-1).clone(), hitS = new Set(), wp = WP(R) * (R >= 2 ? 1.3 : 1); let bounces = 2 + (R >= 3 ? 1 : 0) + T('w_rico');
     let tgt = (X.aimInfo(18).e) || frontFoe(16, 0.6), pos = from.clone(), back = false, life = 4, dest = tgt ? null : PL.pos.clone().addScaledVector(f, 14).setY(gy(PL.pos.x, PL.pos.z) + 1.2);
-    scene.add(m); m.position.copy(pos); S.swish(true); X.tone(500, 0.5, 'triangle', 0.03, 0, 900); let acc = 0;
+    fxAdd(m); m.position.copy(pos); S.swish(true); X.tone(500, 0.5, 'triangle', 0.03, 0, 900); let acc = 0;
     X.fx(life, (k, dt, F) => { const goal = back ? gp(PL.pos, 1.2) : tgt && !tgt.dead ? hitAt(tgt) : dest; if (!goal) { back = true; return; }
       const d = goal.clone().sub(pos), L = d.length(), sp = 26 * dt; m.rotation.y += dt * 30; m.rotation.z = 0.25;
       acc += dt; while (acc > 0.012) { acc -= 0.012; X.puff(pos.clone().add(X.rnd3(0.2)), { c: 0x9ad0ff, s0: 0.3, s1: 0.02, life: 0.3 }); }
@@ -17793,7 +17798,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     run(sk, R) { if (!X.spend(sk.cost)) return false; const f = faceCam(); const p = PL.pos.clone().addScaledVector(f, 1.4); X.pushOut(p, 0.3); clearBanner();
       anim([P_UP, P_DOWN(0.6), { t: 1 }], 0.7, 0.52, () => plantBanner(p, R)); } });
   function plantBanner(p, R) {
-    const m = bannerModel(), dur = (R >= 2 ? 20 : 15) + 3 * T('w_banner'), r = 8 + T('w_banner'); scene.add(m); m.position.set(p.x, gy(p.x, p.z) + 7, p.z); m.rotation.y = PL.yaw;
+    const m = bannerModel(), dur = (R >= 2 ? 20 : 15) + 3 * T('w_banner'), r = 8 + T('w_banner'); fxAdd(m); m.position.set(p.x, gy(p.x, p.z) + 7, p.z); m.rotation.y = PL.yaw;
     const B = WS.banner = { m, p: p.clone(), t: 0, dur, r, R, pulse: 0, boosted: new Set(), landed: false };
     FX.rune(p, r, 0xffb050, dur, { kind: 'war', spin: 0.25, op: 0.55 }); X.tone(330, 0.5, 'sine', 0.03, 0, 140);
   }
@@ -18210,8 +18215,8 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     g.beginPath(); g.moveTo(c, c - 12); g.lineTo(c + 9, c); g.lineTo(c, c + 12); g.lineTo(c - 9, c); g.closePath(); g.fill(); });
   function markFoe(e, secs, quiet) {
     if (!alive(e)) return; const was = e._qm > now(); e._qm = now() + secs; ST.marked.add(e); if (was) return;
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: MARKT, color: 0xff6a50, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 })); scene.add(sp);
-    const gl = K.glowSprite(0xff5030, 1.2, 0); scene.add(gl); FX.rune(e.g.position, (e.rad || 0.5) * 2.4, 0xff6040, 1.1, { kind: 'war', spin: 2.4, follow: e.g.position });
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: MARKT, color: 0xff6a50, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: 0 })); fxAdd(sp);
+    const gl = K.glowSprite(0xff5030, 1.2, 0); fxAdd(gl); FX.rune(e.g.position, (e.rad || 0.5) * 2.4, 0xff6040, 1.1, { kind: 'war', spin: 2.4, follow: e.g.position });
     if (!quiet) { FX.say(e.g.position, 'MARKED', '#ff9a7a', 15); K.tone(880, 0.25, 'triangle', 0.04); K.tone(1320, 0.3, 'triangle', 0.03, 0.08); }
     K.fx(3600, (k, dt, f) => { const left = e._qm - now(); if (!alive(e) || left <= 0 || !e.g.visible) { f.t = f.dur; return; } const P = e.g.position, t = now();
       const drop = Math.min(1, f.t / 0.35), y = P.y + e.h + 0.55 + (1 - drop) * 1.6; sp.position.set(P.x, y, P.z); gl.position.set(P.x, P.y + e.h * 0.55, P.z);
@@ -18222,7 +18227,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   function rootFoe(e, secs) {
     if (!alive(e)) return; secs *= e.boss || e.chief ? 0.4 : 1; const was = e._root > now(); e._root = Math.max(e._root || 0, now() + secs); e._rootP = e.g.position.clone(); ST.rooted.add(e); e.atk = e.atk && e.atk.t > 0.35 ? e.atk : null; if (was) return;
     FX.say(e.g.position, 'ROOTED', '#a8ff7a', 14);
-    const vines = []; for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(THORN, THORN_M); const a = i / 5 * Math.PI * 2; m.userData.a = a; vines.push(m); scene.add(m); }
+    const vines = []; for (let i = 0; i < 5; i++) { const m = new THREE.Mesh(THORN, THORN_M); const a = i / 5 * Math.PI * 2; m.userData.a = a; vines.push(m); fxAdd(m); }
     K.fx(60, (k, dt, f) => { const P = e.g.position, left = e._root - now(); if (!alive(e) || left <= 0 || !e.g.visible) { f.t = f.dur; return; } const grow = Math.min(1, f.t / 0.25) * Math.min(1, left * 3), r = (e.rad || 0.5) * 0.9;
       for (const m of vines) { const a = m.userData.a + f.t * 0.6; m.position.set(P.x + Math.cos(a) * r, P.y + 0.3 * grow, P.z + Math.sin(a) * r); m.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5); m.scale.set(1.3, grow * (1.2 + 0.15 * Math.sin(f.t * 5 + a)), 1.3); }
       if (Math.random() < dt * 14) { const a = Math.random() * 6.28; K.puff(new V3(P.x + Math.cos(a) * r, P.y + rnd(0, e.h * 0.6), P.z + Math.sin(a) * r), { c: 0x8aff5a, s0: 0.12, s1: 0.02, life: 0.7, v: new V3(-Math.sin(a), 0.6, Math.cos(a)) }); } },
@@ -18288,7 +18293,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     const g = gy(p.x, p.z), at = new V3(p.x, g, p.z); sfx.ice(); FX.shake(0.05); K.light(at.clone().setY(g + 1.5), C.frost, 6, 10, 0.6);
     K.shock(at.x, at.z, r, C.frost, 0.45); K.shock(at.x, at.z, r * 0.55, 0xffffff, 0.3, 0.6); FX.rune(at, r * 0.8, C.frost, 1.6, { kind: 'arcane', spin: -1.5 }); FX.flash('rgba(170,220,255,.16)', 260);
     for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2 + rnd(0, 0.3), d = rnd(0.4, r * 0.85), x = at.x + Math.cos(a) * d, z = at.z + Math.sin(a) * d, y = gy(x, z), s = rnd(0.6, 1.3), delay = d / r * 0.18;
-      const ms = new THREE.Mesh(ICE, ICE_M); ms.position.set(x, y - 1, z); ms.rotation.set(Math.cos(a) * 0.5 + rnd(-0.2, 0.2), rnd(0, 3), -Math.sin(a) * 0.5); ms.scale.set(s, s * rnd(0.8, 1.6), s); scene.add(ms);
+      const ms = new THREE.Mesh(ICE, ICE_M); ms.position.set(x, y - 1, z); ms.rotation.set(Math.cos(a) * 0.5 + rnd(-0.2, 0.2), rnd(0, 3), -Math.sin(a) * 0.5); ms.scale.set(s, s * rnd(0.8, 1.6), s); fxAdd(ms);
       K.fx(1.9 + rnd(0, 0.4), (k, dt, f) => { const T0 = f.t, up = Math.min(1, Math.max(0, (T0 - delay) / 0.1)), dn = Math.min(1, Math.max(0, (T0 - 1.4) / 0.5)); ms.position.y = y - 0.9 * s + 0.75 * s * up - dn * 0.9 * s; ms.visible = T0 > delay; }, () => scene.remove(ms)); }
     for (let i = 0; i < 24; i++) { const a = Math.random() * 6.28; K.puff(new V3(at.x, g + 0.3, at.z), { c: 0xd8f0ff, s0: 0.4, s1: 1.2, life: 0.9, v: new V3(Math.cos(a) * r * 1.6, rnd(0.3, 1.4), Math.sin(a) * r * 1.6), drag: 2.6, op: 0.4 }); }
     K.areaHit(at, r, [16 * m, 22 * m], GRIM.pow(R), { each: e => { spellHit(e); K.slow(e, 4); if (R >= 3) rootFoe(e, 1.5 + T('root_t') * 0.5); } });
@@ -18347,7 +18352,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     drawThen(0.35, () => {
       const from = bowFrom(); FX.rune(at, r, C.moon, 3.4, { kind: 'wild', spin: 0.6 }); FX.rune(at, r * 0.55, 0xffffff, 3.4, { kind: 'arcane', spin: -1.2, op: 0.6 }); FX.ring(at, r, C.moon, 0.6); sfx.whirr();
       // the guide arrow rises into the sky
-      const up = arrowMesh(C.moon); scene.add(up); const g0 = K.glowSprite(C.moon, 1.4, 0.9); scene.add(g0); const st = from.clone();
+      const up = arrowMesh(C.moon); fxAdd(up); const g0 = K.glowSprite(C.moon, 1.4, 0.9); fxAdd(g0); const st = from.clone();
       K.fx(0.5, k => { up.position.copy(st).add(new V3(0, k * 22, 0)); up.lookAt(st.x, st.y + 50, st.z); g0.position.copy(up.position); K.puff(up.position.clone(), { c: C.moon, s0: 0.25, s1: 0.02, life: 0.5 }); }, () => { scene.remove(up); scene.remove(g0); g0.material.dispose(); });
       const n = R >= 2 ? 36 : 28, dur = 1.6, area = AREA.name; let i = 0;
       K.fx(0.7 + dur, (k, dt, f) => { if (AREA.name !== area) return; const t = f.t - 0.7; if (t < 0) return; while (i < n && i / n < t / dur) { i++; fall(at, r, R); } },
@@ -18360,7 +18365,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     K.launch({ kind: 'rgr', from, vel: new V3(x - from.x, g - from.y, z - from.z).normalize().multiplyScalar(42), grav: 0, dmg: K.scaled([8, 12], GRIM.pow(R)), r: 0.2, life: 1.5, mesh: arrowMesh(C.moon), sticks: true,
       trail: { c: C.moon, every: 0.012, s0: 0.22, life: 0.3, jit: 0.02 }, onFoe: e => spellHit(e),
       onImpact: (p, e) => { K.puff(p.clone().setY(p.y + 0.1), { c: 0xffffff, s0: 0.9, s1: 0.1, life: 0.2 }); FX.sparks(p, C.moon, 5, 3, { s0: 0.08 }); if (!e) { K.areaHit(p, 1.1, [6, 9], GRIM.pow(R), { each: q => spellHit(q) }); } if (Math.random() < 0.3) K.SFX.thunk(p); } }); }
-  function bigStar(c, at, R) { const m = arrowMesh(C.moon); m.scale.setScalar(3); scene.add(m); const gl = K.glowSprite(0xffffff, 4, 1); scene.add(gl); const g = gy(at.x, at.z);
+  function bigStar(c, at, R) { const m = arrowMesh(C.moon); m.scale.setScalar(3); fxAdd(m); const gl = K.glowSprite(0xffffff, 4, 1); fxAdd(gl); const g = gy(at.x, at.z);
     K.fx(0.4, k => { m.position.set(at.x, c.y - (c.y - g) * k * k, at.z); m.lookAt(at.x, -100, at.z); gl.position.copy(m.position); K.puff(m.position.clone(), { c: C.moon, s0: 0.6, s1: 0.05, life: 0.5 }); },
       () => { scene.remove(m); scene.remove(gl); gl.material.dispose(); const p = new V3(at.x, g, at.z); sfx.moon(); FX.shake(0.14); FX.flash('rgba(210,230,255,.35)', 380); FX.pillar(p, 1.1, 14, C.moon, 0.7); K.shock(p.x, p.z, 6, C.moon, 0.5); FX.cracks(p, 2.6, 0xbfd8ff, 2);
         K.burst(p.clone().setY(g + 0.4), 0xffffff, 30, 6, { s0: 0.4, life: 0.7 }); K.areaHit(p, 4, [26, 36], GRIM.pow(R), { heavy: true, kb: 5, each: q => spellHit(q) }); }); }
@@ -18368,7 +18373,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   function castMoon(sk, R) {
     if (!bowOk() || !K.spend(sk.cost)) return false;
     const full = has('mk_full'), quick = has('mk_crescent'), at = full ? 1.6 : quick ? 0.4 : 1.1, mul = (full ? 2 : 1) * (1 + T('lance_pow'));
-    const halo = K.glowSprite(C.moon, 0.2, 0); scene.add(halo); sfx.charge(at);
+    const halo = K.glowSprite(C.moon, 0.2, 0); fxAdd(halo); sfx.charge(at);
     drawThen(at, () => twin((m, ghost) => moonLine(m * mul, ghost, R, full)), { end: () => { scene.remove(halo); halo.material.dispose(); }, charge: (k, dt) => {
       const b = bowFrom(); halo.position.copy(b); halo.scale.setScalar(0.3 + k * 2.2); halo.material.opacity = 0.3 + 0.6 * k;
       for (let i = 0; i < 2; i++) { const d = new V3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).normalize().multiplyScalar(1.6 * (1 - k * 0.5)); K.puff(b.clone().add(d), { c: Math.random() < 0.5 ? C.moon : 0xffffff, s0: 0.12, s1: 0.02, life: 0.3, v: d.clone().multiplyScalar(-3.2) }); }
@@ -18381,7 +18386,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     FX.beam(from, end, c, w * 2.2, 0.9, { op: 0.35, swell: 1.4 }); FX.beam(from, end, c, w, 1.2, { op: 0.9, swell: 0.6 }); FX.beam(from, end, 0xffffff, w * 0.35, 0.6, { swell: 0.2 });
     if (!ghost) { sfx.moon(); FX.shake(0.13); FX.flash('rgba(200,225,255,.3)', 360); K.light(from, C.moon, 9, 12, 0.6); K.shock(PL.pos.x, PL.pos.z, 3, C.moon, 0.4); }
     // the visible arrow racing ahead of the light
-    const ar = arrowMesh(c); ar.scale.setScalar(1.6); scene.add(ar); const gl = K.glowSprite(c, 2.2, 1); scene.add(gl); const T0 = L / 120;
+    const ar = arrowMesh(c); ar.scale.setScalar(1.6); fxAdd(ar); const gl = K.glowSprite(c, 2.2, 1); fxAdd(gl); const T0 = L / 120;
     K.fx(T0, k => { ar.position.copy(from).addScaledVector(dir, L * k); ar.lookAt(ar.position.clone().add(dir)); gl.position.copy(ar.position); for (let i = 0; i < 3; i++) K.puff(ar.position.clone().add(new V3(rnd(-0.15, 0.15), rnd(-0.15, 0.15), rnd(-0.15, 0.15))), { c, s0: 0.35, s1: 0.03, life: 1.1, v: new V3(rnd(-0.3, 0.3), rnd(0, 0.6), rnd(-0.3, 0.3)) }); },
       () => { scene.remove(ar); scene.remove(gl); gl.material.dispose(); FX.sparks(end, c, 22, 7); K.shock(end.x, end.z, 2.4, c, 0.5); });
     // lingering motes along the whole line
@@ -18399,7 +18404,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     drawThen(0.3, () => {
       const n = 6 + (R >= 2 ? 2 : 0) + (R >= 3 ? 2 : 0), foes = K.foesHere().filter(e => hd(e.g.position, PL.pos) < 34).sort((a, b) => hd(a.g.position, PL.pos) - hd(b.g.position, PL.pos)), from = bowFrom(), f = K.plFwd(); sfx.whirr();
       for (let i = 0; i < n; i++) { const a = (i / (n - 1) - 0.5) * 2.4, side = new V3(f.z, 0, -f.x), vel = f.clone().multiplyScalar(6).addScaledVector(side, Math.sin(a) * 9).add(new V3(0, 5 + Math.cos(a) * 3, 0));
-        const m = arrowMesh(C.spirit), gl = K.glowSprite(C.spirit, 0.9, 0.9); scene.add(m); scene.add(gl); const S = { pos: from.clone(), vel, tgt: foes.length ? foes[i % foes.length] : null, t: 0, done: false };
+        const m = arrowMesh(C.spirit), gl = K.glowSprite(C.spirit, 0.9, 0.9); fxAdd(m); fxAdd(gl); const S = { pos: from.clone(), vel, tgt: foes.length ? foes[i % foes.length] : null, t: 0, done: false };
         K.fx(3, (k, dt, F) => { if (S.done) return; S.t += dt; if (!alive(S.tgt)) S.tgt = nearest(S.pos, 30); const want = S.tgt ? chest(S.tgt).sub(S.pos) : f.clone().setY(0.1); const d = want.length(); want.normalize().multiplyScalar(34);
           const turn = Math.min(1, dt * (S.t < 0.25 ? 1.5 : 7 + S.t * 6)); S.vel.lerp(want, turn); S.pos.addScaledVector(S.vel, dt); m.position.copy(S.pos); m.lookAt(_a.copy(S.pos).add(S.vel)); gl.position.copy(S.pos);
           K.puff(S.pos.clone(), { c: C.spirit, s0: 0.2, s1: 0.02, life: 0.35 });
@@ -18412,7 +18417,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   // Briar Snare: thorns wait in the grass and bind whatever steps in
   function placeSnare(p, R, o = {}) {
     const r = (o.great ? 2 : 1) * 2.2 * (1 + T('trap_r')), life = 24, area = AREA.name, g = gy(p.x, p.z), cones = [];
-    for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(THORN, THORN_M); const a = i / 10 * Math.PI * 2; m.userData = { a, x: p.x + Math.cos(a) * r * 0.75, z: p.z + Math.sin(a) * r * 0.75 }; m.position.set(m.userData.x, g - 0.3, m.userData.z); m.rotation.set(Math.sin(a) * 0.6, 0, -Math.cos(a) * 0.6); scene.add(m); cones.push(m); }
+    for (let i = 0; i < 10; i++) { const m = new THREE.Mesh(THORN, THORN_M); const a = i / 10 * Math.PI * 2; m.userData = { a, x: p.x + Math.cos(a) * r * 0.75, z: p.z + Math.sin(a) * r * 0.75 }; m.position.set(m.userData.x, g - 0.3, m.userData.z); m.rotation.set(Math.sin(a) * 0.6, 0, -Math.cos(a) * 0.6); fxAdd(m); cones.push(m); }
     const rune = FX.rune(p, r, C.thorn, life, { kind: 'wild', spin: 0.3, op: 0.55 }); FX.ring(p, r, C.thorn, 0.5); leaves(p.clone().setY(g + 0.2), 12, 2.5); sfx.thorn();
     const S = { p: p.clone(), r, sprung: false }; ST.traps.push(S);
     K.fx(life, (k, dt, f) => { if (AREA.name !== area) { f.t = f.dur; return; } const pulse = 0.5 + 0.5 * Math.sin(f.t * 3);
@@ -18433,7 +18438,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     K.skillAnim([K.kp(0.35, [-0.25, 1.3, 0.1], [0.05, 1, 0.1], [[0.3, 1.35, -0.1], [0, 0.4, -1]], { lean: -0.05 }), K.kp(0.6, [-0.25, 1.1, 0.3], [0.05, 1, 0.3], [[0.3, 1.0, 0.6], [0, 0.2, 1]], { lean: 0.18, crouch: 0.1 }), { t: 1, p: K.GUARD() }], 0.6, 0.5, () => {
       const from = K.handPos(1).clone(), twinS = has('tr_twin'), great = has('tr_great');
       const spots = twinS ? [-1, 1].map(s => { const side = new V3(K.plFwd().z, 0, -K.plFwd().x); return p.clone().addScaledVector(side, s * 2.6); }) : [p];
-      for (const q of spots) { const seed = new THREE.Mesh(SPH, amat(C.thorn)); seed.scale.setScalar(0.12); scene.add(seed); const st = from.clone(), g = gy(q.x, q.z), d = hd(st, q), tt = 0.25 + d * 0.025;
+      for (const q of spots) { const seed = new THREE.Mesh(SPH, amat(C.thorn)); seed.scale.setScalar(0.12); fxAdd(seed); const st = from.clone(), g = gy(q.x, q.z), d = hd(st, q), tt = 0.25 + d * 0.025;
         K.fx(tt, k => { seed.position.set(st.x + (q.x - st.x) * k, st.y + (g - st.y) * k + Math.sin(k * Math.PI) * (1 + d * 0.12), st.z + (q.z - st.z) * k); K.puff(seed.position.clone(), { c: C.thorn, s0: 0.15, s1: 0.02, life: 0.3 }); }, () => { scene.remove(seed); placeSnare(new V3(q.x, g, q.z), R, { great }); }); }
     });
   }
@@ -18454,7 +18459,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     K.skillAnim([K.kp(0.4, [-0.3, 1.5, 0.12], [0.05, 1, 0.1], [[0.3, 1.5, 0.16], [0.3, 0.8, 0.5]], { lean: -0.08 }), K.kp(0.6, [-0.26, 0.98, 0.38], [0.05, 1, 0.3], [[0.28, 0.82, 0.38], [0, 1, 0.2]], { lean: 0.28, crouch: 0.2 }), { t: 1, p: K.GUARD() }], 0.75, 0.5, () => {
       sfx.thorn(); K.tone(70, 0.8, 'sawtooth', 0.04, 0, 45); FX.shake(0.06); FX.rune(p, r, C.thorn, life, { kind: 'wild', spin: 0.15, op: 0.7 }); FX.rune(p, r * 0.5, 0xb8ff7a, life, { kind: 'arcane', spin: -0.3, op: 0.4 }); K.shock(p.x, p.z, r, C.thorn, 0.6); FX.cracks(p, r * 0.6, 0x5aa030, life * 0.6);
       const br = []; for (let i = 0; i < 30; i++) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * r * 0.95, x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d, m = new THREE.Mesh(THORN, THORN_M), s = rnd(0.8, 1.8);
-        m.userData = { y: gy(x, z), s, dl: d / r * 0.35 }; m.position.set(x, m.userData.y - 1, z); m.rotation.set(rnd(-0.5, 0.5), rnd(0, 3), rnd(-0.5, 0.5)); m.scale.set(s, s, s); scene.add(m); br.push(m); }
+        m.userData = { y: gy(x, z), s, dl: d / r * 0.35 }; m.position.set(x, m.userData.y - 1, z); m.rotation.set(rnd(-0.5, 0.5), rnd(0, 3), rnd(-0.5, 0.5)); m.scale.set(s, s, s); fxAdd(m); br.push(m); }
       let acc = 0; K.fx(life, (k, dt, f) => { if (AREA.name !== area) { f.t = f.dur; return; } acc += dt; const fade = Math.min(1, (1 - k) * life / 0.6);
         for (const m of br) { const u = Math.min(1, Math.max(0, (f.t - m.userData.dl) / 0.15)); m.position.y = m.userData.y - 0.5 * m.userData.s + 0.5 * m.userData.s * u * fade - (1 - fade) * 0.4; }
         if (Math.random() < dt * 16) { const a = Math.random() * 6.28, q = Math.random() * r; K.puff(new V3(p.x + Math.cos(a) * q, gy(p.x, p.z) + 0.15, p.z + Math.sin(a) * q), { c: 0x9aff5a, s0: 0.14, s1: 0.02, life: 0.9, v: new V3(0, 0.7, 0) }); }
@@ -18468,7 +18473,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     K.skillAnim([K.kp(0.4, [-0.26, 0.95, 0.38], [0.05, 1, 0.3], [[0.28, 0.6, 0.5], [0, 1, 0.2]], { lean: 0.35, crouch: 0.35 }), { t: 1, p: K.GUARD() }], 0.5, 0.45, () => {
       const g = gy(p.x, p.z), grp = new THREE.Group(), mat = new THREE.MeshLambertMaterial({ color: 0xd8602a, emissive: 0x803010 }), stem = new THREE.Mesh(STEMG, new THREE.MeshLambertMaterial({ color: 0xe8d8b0 }));
       const cap = new THREE.Mesh(CAPG, mat); cap.position.y = 0.28; stem.position.y = 0.14; grp.add(stem, cap); for (let i = 0; i < 6; i++) { const s = new THREE.Mesh(SPH, amat(0xfff0a0)); const a = i * 1.05; s.scale.setScalar(0.04); s.position.set(Math.cos(a) * 0.2, 0.5, Math.sin(a) * 0.2); grp.add(s); }
-      const gl = K.glowSprite(0xff9040, 1.4, 0.4); gl.position.y = 0.4; grp.add(gl); grp.position.set(p.x, g, p.z); grp.scale.setScalar(0.01); scene.add(grp); leaves(p.clone().setY(g + 0.2), 8, 2); K.tone(260, 0.2, 'triangle', 0.03, 0, 520);
+      const gl = K.glowSprite(0xff9040, 1.4, 0.4); gl.position.y = 0.4; grp.add(gl); grp.position.set(p.x, g, p.z); grp.scale.setScalar(0.01); fxAdd(grp); leaves(p.clone().setY(g + 0.2), 8, 2); K.tone(260, 0.2, 'triangle', 0.03, 0, 520);
       const S = { p: new V3(p.x, g, p.z), cap: true }, area = AREA.name; ST.traps.push(S); const rune = FX.rune(S.p, 2.6 * (1 + T('trap_r')), 0xff9040, 30, { kind: 'war', spin: 0.5, op: 0.35 });
       K.fx(30, (k, dt, f) => { if (AREA.name !== area || S.kill) { f.t = f.dur; return; } const t = f.t; grp.scale.setScalar(Math.min(1, t / 0.3) * (1 + 0.06 * Math.sin(t * 6))); mat.emissive.setHex(Math.sin(t * 6) > 0 ? 0xa04010 : 0x602008); gl.material.opacity = 0.3 + 0.25 * Math.sin(t * 6);
         if (t > 0.6 && K.foesNear(S.p, 2.4 * (1 + T('trap_r'))).length) { S.boom = true; f.t = f.dur; } },
@@ -18516,7 +18521,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   function beastHit(e, base, R, o = {}) { if (!alive(e)) return; let mul = 1 + T('beast_pow'); if (has('bw_cap') && e._qm > now()) mul *= 2; hit(e, [base[0] * mul, base[1] * mul], GRIM.pow(R), o); const h = T('beast_heal'); if (h) healPlayer(Math.round(PL.maxHp * h)); }
   // Skyhawk Spirit
   function sendHawk(first, dives, R, o = {}) {
-    const B = makeHawk(C.spirit); scene.add(B.g); const area = AREA.name; let tgt = first, pos = PL.pos.clone().add(new V3(0, 4, 0)), left = dives, c = 0, S = pos.clone(), A = null, Bp = null, leaving = 0, T0 = 0;
+    const B = makeHawk(C.spirit); fxAdd(B.g); const area = AREA.name; let tgt = first, pos = PL.pos.clone().add(new V3(0, 4, 0)), left = dives, c = 0, S = pos.clone(), A = null, Bp = null, leaving = 0, T0 = 0;
     sfx.hawk(); const total = dives * 0.9 + 1.6;
     const plan = () => { if (!alive(tgt)) tgt = nearest(PL.pos, 24); if (!tgt) return false; const P = chest(tgt), off = new V3(rnd(-1, 1), 0, rnd(-1, 1)).normalize().multiplyScalar(4.5); S = pos.clone(); A = P.clone().add(off).add(new V3(0, 6, 0)); Bp = P; c = 0; return true; };
     if (!plan()) { left = 0; leaving = 0.001; }
@@ -18540,7 +18545,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   // Moonwolf: a spirit wolf that runs with you
   function wolf(R, scale, dmgMul, life) {
     const B = makeQuad('wolf', C.spirit); B.g.scale.setScalar(B.s * scale); const area = AREA.name, side = new V3(K.plFwd().z, 0, -K.plFwd().x); const pos = PL.pos.clone().addScaledVector(side, 1.6 * (scale < 1 ? (Math.random() < 0.5 ? -1 : 1) : 1));
-    pos.y = gy(pos.x, pos.z); B.g.position.copy(pos); scene.add(B.g); const W = { pos, yaw: PL.yaw, tgt: null, cd: 0.4, ph: 0, lunge: 0, B }; ST.beasts.push(W);
+    pos.y = gy(pos.x, pos.z); B.g.position.copy(pos); fxAdd(B.g); const W = { pos, yaw: PL.yaw, tgt: null, cd: 0.4, ph: 0, lunge: 0, B }; ST.beasts.push(W);
     FX.rune(pos, 1.6, C.spirit, 1.2, { kind: 'wild', spin: 2 }); FX.pillar(pos, 0.6, 3, C.spirit, 0.6); K.burst(pos.clone().setY(pos.y + 0.6), C.spirit, 18, 3);
     let T0 = 0; K.fx(life, (k, dt, f) => { if (AREA.name !== area || PL.dead || W.end) { f.t = f.dur; return; } T0 += dt; const left = (1 - k) * life; fadeMats(W.B, Math.min(1, T0 * 2, left * 1.5));
       if (!alive(W.tgt) || hd(W.tgt.g.position, PL.pos) > 22) W.tgt = (alive(CS.focus) && hd(CS.focus.g.position, PL.pos) < 18) ? CS.focus : nearest(PL.pos, 16);
@@ -18570,7 +18575,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   // Stampede of the White Elk (talent)
   function castElk(sk, R) {
     if (!K.spend(sk.cost)) return false; const d = new V3(); camera.getWorldDirection(d); d.y = 0; d.normalize(); const start = PL.pos.clone().addScaledVector(d, -3), len = 26 + (R >= 2 ? 6 : 0), dur = 1.1, area = AREA.name;
-    const B = makeQuad('elk', 0xe8f8ff); B.g.position.copy(start); B.g.rotation.y = Math.atan2(d.x, d.z); scene.add(B.g); const hitS = new Set(); let T0 = 0, ph = 0, lastP = start.clone();
+    const B = makeQuad('elk', 0xe8f8ff); B.g.position.copy(start); B.g.rotation.y = Math.atan2(d.x, d.z); fxAdd(B.g); const hitS = new Set(); let T0 = 0, ph = 0, lastP = start.clone();
     sfx.howl(); K.tone(70, 1.2, 'sawtooth', 0.05, 0, 50); FX.rune(start, 2, 0xe8f8ff, 1, { kind: 'wild', spin: 2 }); FX.flash('rgba(230,245,255,.2)', 260);
     K.fx(dur + 0.4, (k, dt, f) => { if (AREA.name !== area) { f.t = f.dur; return; } T0 += dt; const u = Math.min(1, T0 / dur), p = start.clone().addScaledVector(d, len * u); p.y = gy(p.x, p.z); ph += dt * 14;
       fadeMats(B, Math.min(1, T0 * 5) * (T0 > dur ? Math.max(0, 1 - (T0 - dur) / 0.4) : 1)); B.g.position.set(p.x, p.y + Math.abs(Math.sin(ph)) * 0.35, p.z); B.legs.forEach((l, i) => { l.rotation.x = Math.sin(ph + (i < 2 ? 0 : Math.PI)) * 1.0; }); B.head.rotation.x = 0.25;
@@ -18762,10 +18767,10 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   function spark(p, c, n, sp, o = {}) { FX.sparks(p, c, n, sp, o); }
   function scorch(p, r, life = 8) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: SCORCH_T, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }));
-    m.rotation.x = -Math.PI / 2; m.rotation.z = Math.random() * PI2; m.position.set(p.x, gy(p.x, p.z) + 0.05, p.z); m.scale.setScalar(r); m.renderOrder = 2; scene.add(m);
+    m.rotation.x = -Math.PI / 2; m.rotation.z = Math.random() * PI2; m.position.set(p.x, gy(p.x, p.z) + 0.05, p.z); m.scale.setScalar(r); m.renderOrder = 2; fxAdd(m);
     K.fx(life, k => { m.material.opacity = 0.85 * Math.min(1, k * life / 0.1) * Math.min(1, (1 - k) * 4); }, () => { scene.remove(m); m.geometry.dispose(); m.material.dispose(); });
   }
-  function blast(p, size, color, life = 0.45) { const s = K.glowSprite(color, size * 0.3, 1); s.position.copy(p); scene.add(s); K.fx(life, k => { s.scale.setScalar(size * (0.3 + 0.9 * Math.pow(k, 0.4))); s.material.opacity = Math.pow(1 - k, 1.5); }, () => { scene.remove(s); s.material.dispose(); }); }
+  function blast(p, size, color, life = 0.45) { const s = K.glowSprite(color, size * 0.3, 1); s.position.copy(p); fxAdd(s); K.fx(life, k => { s.scale.setScalar(size * (0.3 + 0.9 * Math.pow(k, 0.4))); s.material.opacity = Math.pow(1 - k, 1.5); }, () => { scene.remove(s); s.material.dispose(); }); }
   function thunder(p, big) { const v = K.vfall ? K.vfall(p) : 1; K.hiss(big ? 1.4 : 0.7, big ? 1400 : 2600, 90, (big ? 0.45 : 0.25) * v, 0.6, 'lowpass'); K.tone(55, big ? 1.1 : 0.5, 'sawtooth', 0.05 * v, 0, 38); K.hiss(0.12, 6000, 2400, 0.2 * v, 1, 'highpass'); }
   function iceSnd(p, big) { const v = K.vfall ? K.vfall(p) : 1; K.hiss(big ? 0.6 : 0.3, 6000, 2200, 0.16 * v, 3, 'highpass'); for (let i = 0; i < (big ? 6 : 3); i++) K.tone(1800 + Math.random() * 2200, 0.12, 'triangle', 0.025 * v, i * 0.03); }
   function arcSnd(f = 440) { K.tone(f, 0.5, 'sine', 0.04, 0, f * 1.5); K.tone(f * 1.5, 0.4, 'triangle', 0.025, 0.06, f * 2); }
@@ -18780,7 +18785,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     if (!window.W || !W.root) return;
     const g = W.root.clone(true), mat = FX.addMat(color, { opacity: 0.5 });
     g.traverse(o => { if (o.isSkinnedMesh) { o.visible = false; return; } if (o.layers.mask === 1 << 30) o.layers.set(0); if (o.isSprite || o.isLight || o.isLine || o.isPoints) { o.visible = false; return; } if (o.isMesh) { o.material = mat; o.castShadow = false; o.receiveShadow = false; } });
-    if (at) { g.position.x = at.x; g.position.z = at.z; } scene.add(g); const s0 = g.scale.x;
+    if (at) { g.position.x = at.x; g.position.z = at.z; } fxAdd(g); const s0 = g.scale.x;
     K.fx(life, k => { mat.opacity = 0.55 * Math.pow(1 - k, 1.4); g.scale.setScalar(s0 * (1 + 0.06 * k)); g.position.y += 0.002; }, () => { scene.remove(g); mat.dispose(); });
   }
   // gathering motes at the casting hand during a wind-up
@@ -18835,9 +18840,9 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     if (has('c_shatter')) for (const f of K.foesNear(p, 3)) if (f !== e) softHit(f, Math.max(1, Math.round(dmg * 0.3)));
   }
   // flying ice chunks (shared mesh, no disposal needed)
-  function iceShards(p, n, s = 0.5) { for (let i = 0; i < n; i++) { const m = new THREE.Mesh(ICE_G, ICE_M); m.position.copy(p); m.scale.setScalar(s * rnd(0.4, 1)); m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6); scene.add(m); const v = new V3(rnd(-6, 6), rnd(2, 7), rnd(-6, 6)), w = new V3(rnd(-9, 9), rnd(-9, 9), rnd(-9, 9));
+  function iceShards(p, n, s = 0.5) { for (let i = 0; i < n; i++) { const m = new THREE.Mesh(ICE_G, ICE_M); m.position.copy(p); m.scale.setScalar(s * rnd(0.4, 1)); m.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6); fxAdd(m); const v = new V3(rnd(-6, 6), rnd(2, 7), rnd(-6, 6)), w = new V3(rnd(-9, 9), rnd(-9, 9), rnd(-9, 9));
     K.fx(rnd(0.7, 1.1), (k, dt) => { v.y -= 18 * dt; m.position.addScaledVector(v, dt); const g = gy(m.position.x, m.position.z); if (m.position.y < g) { m.position.y = g; v.multiplyScalar(0.3); v.y = Math.abs(v.y); } m.rotation.x += w.x * dt; m.rotation.y += w.y * dt; m.scale.multiplyScalar(k > 0.7 ? 0.9 : 1); }, () => scene.remove(m)); } }
-  function makeShell(e, s, big) { const m = new THREE.Mesh(SHELL_G, SHELL_M); m.renderOrder = 5; scene.add(m); s.shell = m; s.coffin = !!big;
+  function makeShell(e, s, big) { const m = new THREE.Mesh(SHELL_G, SHELL_M); m.renderOrder = 5; fxAdd(m); s.shell = m; s.coffin = !!big;
     const r = e.rad * (big ? 1.9 : 1.45), h = e.h * (big ? 0.78 : 0.62); m.scale.set(r, h, r); m.rotation.y = Math.random() * PI2; m.userData.h = h;
     if (big) { const spikes = []; for (let i = 0; i < 7; i++) { const sp = new THREE.Mesh(ICE_G, ICE_M), a = i / 7 * PI2; sp.position.set(Math.cos(a) * 0.55, -0.6, Math.sin(a) * 0.55); sp.rotation.set(Math.sin(a) * 0.5, 0, -Math.cos(a) * 0.5); sp.scale.set(2.4, 1.3, 2.4); m.add(sp); spikes.push(sp); } } }
   function dropShell(s) { if (s.shell) { scene.remove(s.shell); s.shell = null; } }
@@ -18941,7 +18946,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   function meteor(target, R, scale, delay) {
     const c = target.clone(), dir = camFlat(), g0 = gy(c.x, c.z);
     FX.rune(c, 6 * scale, 0xff3a10, delay + 1.3, { kind: 'war', spin: 1.2, op: 0.9 }); K.decal(c.x, c.z, 6.5 * scale, 0xff2a00, null, delay + 1.2, { op: 0.35 });
-    const start = new V3(c.x - dir.x * 18 + rnd(-3, 3), g0 + 40, c.z - dir.z * 18 + rnd(-3, 3)), m = new THREE.Mesh(ROCK_G, ROCK_M); m.scale.setScalar(1.1 * scale); m.visible = false; scene.add(m);
+    const start = new V3(c.x - dir.x * 18 + rnd(-3, 3), g0 + 40, c.z - dir.z * 18 + rnd(-3, 3)), m = new THREE.Mesh(ROCK_G, ROCK_M); m.scale.setScalar(1.1 * scale); m.visible = false; fxAdd(m);
     const glow = K.glowSprite(0xff7a20, 7 * scale, 0.95), glow2 = K.glowSprite(0xffe0a0, 3 * scale, 1); m.add(glow); m.add(glow2); glow.scale.setScalar(7); glow2.scale.setScalar(3);
     const fall = 1.0, Lt = null;
     K.tone(90, delay + fall, 'sawtooth', 0.04, 0, 40); K.hiss(delay + fall, 300, 2400, 0.12, 0.8, 'bandpass');
@@ -18961,7 +18966,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     for (let i = 0; i < 40; i++) { const a = Math.random() * PI2, s = rnd(3, 12) * scale; K.puff(P(c.x, c.y + 0.5, c.z), { c: i % 3 ? C.fire : C.fireHot, s0: rnd(0.8, 1.5) * scale, s1: 0.1, life: rnd(0.5, 0.9), v: _v.set(Math.cos(a) * s, rnd(2, 9), Math.sin(a) * s), g: 3, drag: 2 }); }
     for (let i = 0; i < 16; i++) smoke(c.x + rnd(-3, 3) * scale, c.y + 1, c.z + rnd(-3, 3) * scale, 1.4 * scale, 3);
     spark(c, C.fireHot, 40, 13 * scale, { s0: 0.18, life: 1.2, g: 16 });
-    for (let i = 0; i < 9 * scale; i++) { const m = new THREE.Mesh(ROCK_G, ROCK_M), v = new V3(rnd(-9, 9), rnd(6, 13), rnd(-9, 9)); m.scale.setScalar(rnd(0.12, 0.3)); m.position.set(c.x, c.y + 0.5, c.z); scene.add(m);
+    for (let i = 0; i < 9 * scale; i++) { const m = new THREE.Mesh(ROCK_G, ROCK_M), v = new V3(rnd(-9, 9), rnd(6, 13), rnd(-9, 9)); m.scale.setScalar(rnd(0.12, 0.3)); m.position.set(c.x, c.y + 0.5, c.z); fxAdd(m);
       K.fx(rnd(1.2, 1.8), (k, dt) => { v.y -= 22 * dt; m.position.addScaledVector(v, dt); const g = gy(m.position.x, m.position.z); if (m.position.y < g + 0.1) { m.position.y = g + 0.1; v.multiplyScalar(0.35); v.y = Math.abs(v.y); } m.rotation.x += dt * 8; if (Math.random() < 0.3) flame(m.position.x, m.position.y, m.position.z, 0.25, 0.3, 0.5); }, () => scene.remove(m)); }
     for (const e of K.foesNear(c, r)) { if (has('p_combust')) combust(e); const d = hdist(e.g.position, c), fall = d < r * 0.4 ? 1 : 0.65; hit(e, [62, 80].map(x => x * fall * scale), R, 'fire', { heavy: true, kb: 9, from: c, stag: 0.8 }); ignite(e, K.scaled([8, 8], GRIM.pow(R))[0] * scale, 5); }
     if (R >= 2 || has('p_crater')) burnGround(c, r * 0.75, R >= 2 ? 5 : 4, R);
@@ -18989,7 +18994,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     K.shock(c.x, c.z, r, C.frost, 0.5); K.shock(c.x, c.z, r * 0.65, C.ice, 0.35, 0.7); FX.rune(c, r * 0.9, C.frost, 1.6, { kind: 'arcane', spin: 1.2, op: 0.85 }); K.decal(c.x, c.z, r, 0xa8e0ff, null, 2.2, { op: 0.4 });
     const n = Math.round(r * 5.5);
     for (let i = 0; i < n; i++) { const a = i / n * PI2 + Math.random() * 0.2, rr = rnd(1.0, r), x = c.x + Math.cos(a) * rr, z = c.z + Math.sin(a) * rr, y = gy(x, z), delay = rr / r * 0.3, s = rnd(0.7, 1.6) * (o.big ? 1.3 : 1), tall = s * rnd(0.9, 1.8);
-      const m = new THREE.Mesh(ICE_G, ICE_M); m.position.set(x, y - tall, z); m.rotation.set(Math.sin(a) * 0.5 + rnd(-0.25, 0.25), Math.random() * 3, -Math.cos(a) * 0.5 + rnd(-0.25, 0.25)); m.scale.set(s * 1.6, tall, s * 1.6); m.visible = false; scene.add(m); const life = rnd(2.3, 2.8);
+      const m = new THREE.Mesh(ICE_G, ICE_M); m.position.set(x, y - tall, z); m.rotation.set(Math.sin(a) * 0.5 + rnd(-0.25, 0.25), Math.random() * 3, -Math.cos(a) * 0.5 + rnd(-0.25, 0.25)); m.scale.set(s * 1.6, tall, s * 1.6); m.visible = false; fxAdd(m); const life = rnd(2.3, 2.8);
       K.fx(life, (k, dt, f) => { const t = f.t, up = Math.min(1, Math.max(0, (t - delay) / 0.1)), down = Math.min(1, Math.max(0, (t - life + 0.6) / 0.6)); m.visible = t > delay; m.position.y = y - tall + tall * 0.95 * (1 - Math.pow(1 - up, 3)) - down * tall; if (up > 0 && !f._s) { f._s = 1; snow(x, y + 0.3, z, 0.35, 0.6, 2); } }, () => scene.remove(m)); }
     for (let i = 0; i < 36; i++) { const a = Math.random() * PI2; K.puff(P(c.x + Math.cos(a) * 0.5, c.y + 0.3, c.z + Math.sin(a) * 0.5), { c: 0xd8f0ff, s0: 0.5, s1: 1.6, life: 0.9, v: _v.set(Math.cos(a) * r * 1.3, 0.6, Math.sin(a) * r * 1.3), drag: 2.6, op: 0.4 }); }
     spark(c, C.ice, 18, 6, { s0: 0.12 });
@@ -19024,8 +19029,8 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
       const r = 5.2 * (1 + T('frostR')) * (R >= 3 ? 1.2 : 1), life = R >= 3 ? 9 : 7, need = R >= 2 ? 3 : 4; K.SFX.frost(); K.hiss(life, 3000, 1200, 0.1, 0.8, 'bandpass');
       FX.rune(c, r, C.frost, life, { kind: 'arcane', spin: 0.5, op: 0.6 }); K.decal(c.x, c.z, r * 1.05, 0xbfe8ff, null, life, { op: 0.35 }); K.shock(c.x, c.z, r, C.ice, 0.6);
       const cloud = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: CLOUD_T, color: 0xbcd0e8, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
-      cloud.rotation.x = Math.PI / 2; cloud.position.set(c.x, c.y + 11, c.z); cloud.scale.setScalar(r * 1.6); scene.add(cloud);
-      const pool = []; for (let i = 0; i < 18; i++) { const m = new THREE.Mesh(ICE_G, ICE_M); m.visible = false; m.rotation.x = Math.PI; scene.add(m); pool.push({ m, y: 0, v: 0, on: false }); }
+      cloud.rotation.x = Math.PI / 2; cloud.position.set(c.x, c.y + 11, c.z); cloud.scale.setScalar(r * 1.6); fxAdd(cloud);
+      const pool = []; for (let i = 0; i < 18; i++) { const m = new THREE.Mesh(ICE_G, ICE_M); m.visible = false; m.rotation.x = Math.PI; fxAdd(m); pool.push({ m, y: 0, v: 0, on: false }); }
       let acc = 0, sp = 0; const cnt = new Map();
       K.fx(life, (k, dt) => { cloud.material.opacity = 0.75 * Math.min(1, k * life / 0.6) * Math.min(1, (1 - k) * life / 0.8); cloud.rotation.z += dt * 0.25;
         for (let i = 0; i < 4; i++) { const an = Math.random() * PI2, rr = Math.sqrt(Math.random()) * r; snow(c.x + Math.cos(an) * rr, c.y + rnd(1, 8), c.z + Math.sin(an) * rr, rnd(0.15, 0.32), 1.2, -5); }
@@ -19065,7 +19070,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     cast('raise', 0.8, 0.5, () => {
       thunder(PL.pos, true); FX.flash('rgba(150,140,230,.3)', 300);
       const cloud = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: CLOUD_T, color: 0x6a6488, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
-      cloud.rotation.x = Math.PI / 2; cloud.scale.setScalar(r * 1.5); scene.add(cloud); const glow = new THREE.Sprite(SPR.arc.clone()); glow.scale.setScalar(r * 2.4); glow.material.opacity = 0; scene.add(glow);
+      cloud.rotation.x = Math.PI / 2; cloud.scale.setScalar(r * 1.5); fxAdd(cloud); const glow = new THREE.Sprite(SPR.arc.clone()); glow.scale.setScalar(r * 2.4); glow.material.opacity = 0; fxAdd(glow);
       let acc = 0, fl = 0;
       K.fx(life, (k, dt) => { const ctr = eye ? PL.pos : c; cloud.position.set(ctr.x, gy(ctr.x, ctr.z) + 12, ctr.z); glow.position.copy(cloud.position); cloud.rotation.z += dt * 0.6; cloud.material.opacity = 0.85 * Math.min(1, k * life / 0.5) * Math.min(1, (1 - k) * life / 0.6); fl = Math.max(0, fl - dt * 5); glow.material.opacity = 0.5 * fl;
         if (Math.random() < dt * 8) { const an = Math.random() * PI2, rr = Math.random() * r; K.puff(P(ctr.x + Math.cos(an) * rr, cloud.position.y - 0.5, ctr.z + Math.sin(an) * rr), { c: C.storm, s0: 1.2, s1: 0.1, life: 0.2 }); }
@@ -19080,7 +19085,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     if (!K.spend(sk.cost)) return false; charge(C.storm, 0.35, 4, 0.5);
     cast('throw', 0.6, 0.5, () => {
       const p = from(0.5), dir = camFlat(), life = R2(R, 4, 4, 5.5), zr = R >= 2 ? 5.5 : 4.5; p.y = gy(p.x, p.z) + 1.3;
-      const g = new THREE.Group(), core = new THREE.Mesh(SPH, CORE_W); core.scale.setScalar(0.22); g.add(core); const s1 = new THREE.Sprite(SPR.bolt.clone()); s1.scale.setScalar(1.6); g.add(s1); const s2 = new THREE.Sprite(SPR.arc.clone()); s2.scale.setScalar(3.2); g.add(s2); g.position.copy(p); scene.add(g);
+      const g = new THREE.Group(), core = new THREE.Mesh(SPH, CORE_W); core.scale.setScalar(0.22); g.add(core); const s1 = new THREE.Sprite(SPR.bolt.clone()); s1.scale.setScalar(1.6); g.add(s1); const s2 = new THREE.Sprite(SPR.arc.clone()); s2.scale.setScalar(3.2); g.add(s2); g.position.copy(p); fxAdd(g);
       let acc = 0, la = 0; thunder(p, false); K.hiss(life, 2000, 3000, 0.05, 4, 'bandpass');
       K.fx(life, (k, dt) => { g.position.addScaledVector(dir, 6 * dt); g.position.y = gy(g.position.x, g.position.z) + 1.3 + Math.sin(k * 20) * 0.15; s1.scale.setScalar(1.6 * (1 + 0.3 * Math.random())); s2.material.rotation += dt * 3;
         if (Math.random() < 0.6) { _q.set(g.position.x + rnd(-1, 1), g.position.y + rnd(-1, 1), g.position.z + rnd(-1, 1)); FX.beam(g.position.clone(), _q.clone(), C.bolt, 0.03, 0.08); }
@@ -19117,7 +19122,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
       const f0 = from(0.3), fw = camFlat();
       for (let i = 0; i < n; i++) setTimeout(() => {
         let tgt = foes.length ? foes[i % foes.length] : null; const pos = f0.clone(), side = (i % 2 ? 1 : -1) * rnd(0.6, 1.2);
-        const vel = new V3(fw.x * 6 - fw.z * side * 6, rnd(2, 5), fw.z * 6 + fw.x * side * 6); const s = new THREE.Sprite(SPR.arc); s.scale.setScalar(0.9); s.position.copy(pos); scene.add(s); const cs = new THREE.Sprite(SPR.bolt); cs.scale.setScalar(0.35); s.add(cs);
+        const vel = new V3(fw.x * 6 - fw.z * side * 6, rnd(2, 5), fw.z * 6 + fw.x * side * 6); const s = new THREE.Sprite(SPR.arc); s.scale.setScalar(0.9); s.position.copy(pos); fxAdd(s); const cs = new THREE.Sprite(SPR.bolt); cs.scale.setScalar(0.35); s.add(cs);
         const goal = a.p.clone(); arcSnd(600 + i * 40);
         K.fx(3, (k, dt, f) => { if (tgt && tgt.dead) tgt = nearFoe(pos, 20); const to = tgt ? chest(tgt) : goal; _q.copy(to).sub(pos); const d = _q.length(); _q.normalize().multiplyScalar(Math.min(60, 24 + f.t * 40)); vel.lerp(_q, Math.min(1, dt * (4 + f.t * 10))); pos.addScaledVector(vel, dt); s.position.copy(pos);
           K.puff(pos, { c: Math.random() < 0.5 ? C.arc : 0xd8c8ff, s0: 0.3, s1: 0.02, life: 0.3, v: _v.set(0, 0, 0) });
@@ -19132,7 +19137,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   const AEG = { t: 0, R: 1, dome: null, rune: null };
   function sp_aegis(sk, R) {
     if (!K.spend(sk.cost)) return false; AEG.t = 10; AEG.R = R; arcSnd(330); K.SFX.holy();
-    if (!AEG.dome) { AEG.dome = new THREE.Mesh(new THREE.IcosahedronGeometry(1.25, 2), FX.addMat(0x7aa8ff, { opacity: 0, wireframe: true })); AEG.in = new THREE.Mesh(new THREE.SphereGeometry(1.2, 24, 16), FX.addMat(0x4a6aff, { opacity: 0 })); scene.add(AEG.dome); scene.add(AEG.in); }
+    if (!AEG.dome) { AEG.dome = new THREE.Mesh(new THREE.IcosahedronGeometry(1.25, 2), FX.addMat(0x7aa8ff, { opacity: 0, wireframe: true })); AEG.in = new THREE.Mesh(new THREE.SphereGeometry(1.2, 24, 16), FX.addMat(0x4a6aff, { opacity: 0 })); fxAdd(AEG.dome); fxAdd(AEG.in); }
     AEG.rune = FX.rune(PL.pos, 1.5, 0x7aa8ff, 10, { kind: 'holy', spin: 1, follow: PL.pos, op: 0.7 }); AEG.hitF = 0; FX.spiral(PL.pos, 0x9ab8ff, 0.8, { follow: PL.pos, r: 1.1, n: 3 }); K.shock(PL.pos.x, PL.pos.z, 2.5, 0x7aa8ff, 0.4);
   }
   function aegisEnd(burst) { if (AEG.t <= 0 && !burst) return; const R = AEG.R; AEG.t = 0; if (AEG.rune) { AEG.rune.visible = false; AEG.rune = null; } const p = PL.pos.clone(); p.y = gy(p.x, p.z) + 1.1; blast(p, 5, 0x7aa8ff, 0.4); K.shock(p.x, p.z, 4, 0x7aa8ff, 0.4); iceSnd(p, false);
@@ -19145,7 +19150,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     if (!K.spend(sk.cost)) return false; charge(C.void, 0.4, 4, 0.6);
     cast('throw', 0.65, 0.5, () => {
       const f = from(0.4), a = aimAt(20), to = a.e ? a.e.g.position.clone() : a.p; to.y = gy(to.x, to.z) + 1.4;
-      const g = new THREE.Group(), core = new THREE.Sprite(new THREE.SpriteMaterial({ map: VOID_T, transparent: true, depthWrite: false })); core.scale.setScalar(1); g.add(core); const rim = new THREE.Sprite(SPR.arc.clone()); rim.scale.setScalar(2.4); g.add(rim); g.position.copy(f); scene.add(g); g.renderOrder = 6;
+      const g = new THREE.Group(), core = new THREE.Sprite(new THREE.SpriteMaterial({ map: VOID_T, transparent: true, depthWrite: false })); core.scale.setScalar(1); g.add(core); const rim = new THREE.Sprite(SPR.arc.clone()); rim.scale.setScalar(2.4); g.add(rim); g.position.copy(f); fxAdd(g); g.renderOrder = 6;
       const life = R >= 3 ? 4 : 3, pr = R >= 2 ? 10 : 8, fly = Math.max(0.2, f.distanceTo(to) / 26); arcSnd(200);
       let acc = 0, la = 0;
       K.fx(fly + life, (k, dt, F) => { const t = F.t;
@@ -19166,11 +19171,11 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     if (!K.spend(sk.cost)) return false; const c = PL.pos.clone(); c.y = gy(c.x, c.z); const r = R >= 2 ? 8.5 : 7, life = 8;
     cast('slam', 0.8, 0.46, () => {
       arcSnd(220); K.tone(110, 2, 'sine', 0.05, 0, 55); for (let i = 0; i < 6; i++) K.tone(1200, 0.05, 'square', 0.02, i * 0.25); FX.flash('rgba(200,190,255,.25)', 400);
-      const face = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), FX.addMat(0xb8a8ff, { map: CLOCK_T, opacity: 0, polygonOffset: true, polygonOffsetFactor: -4 })); face.rotation.x = -Math.PI / 2; face.position.set(c.x, c.y + 0.09, c.z); face.scale.setScalar(r); scene.add(face);
-      const hands = [0.55, 0.8].map((L, i) => { const m = new THREE.Mesh(HAND_G, FX.addMat(0xe0d8ff, { opacity: 0 })); m.scale.set(i ? 1 : 1.6, 1, r * L); m.geometry = HAND_G; const g = new THREE.Group(); g.position.set(c.x, c.y + 0.12, c.z); m.position.z = r * L * 0.5; g.add(m); scene.add(g); return { g, m }; });
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), FX.addMat(0xb8a8ff, { map: CLOCK_T, opacity: 0, polygonOffset: true, polygonOffsetFactor: -4 })); face.rotation.x = -Math.PI / 2; face.position.set(c.x, c.y + 0.09, c.z); face.scale.setScalar(r); fxAdd(face);
+      const hands = [0.55, 0.8].map((L, i) => { const m = new THREE.Mesh(HAND_G, FX.addMat(0xe0d8ff, { opacity: 0 })); m.scale.set(i ? 1 : 1.6, 1, r * L); m.geometry = HAND_G; const g = new THREE.Group(); g.position.set(c.x, c.y + 0.12, c.z); m.position.z = r * L * 0.5; g.add(m); fxAdd(g); return { g, m }; });
       const dome = FX.dome(c, r, 0x8a7aff, life, { op: 0.12 }); K.shock(c.x, c.z, r, 0xc8b8ff, 0.6);
       const field = { c, r, t: life, R, hit: new Set() }; HG.push(field);
-      const motes = []; for (let i = 0; i < 24; i++) { const an = Math.random() * PI2, rr = Math.sqrt(Math.random()) * r; const s = new THREE.Sprite(SPR.arc); s.scale.setScalar(rnd(0.15, 0.35)); s.position.set(c.x + Math.cos(an) * rr, c.y + rnd(0.3, 3.5), c.z + Math.sin(an) * rr); scene.add(s); motes.push(s); }
+      const motes = []; for (let i = 0; i < 24; i++) { const an = Math.random() * PI2, rr = Math.sqrt(Math.random()) * r; const s = new THREE.Sprite(SPR.arc); s.scale.setScalar(rnd(0.15, 0.35)); s.position.set(c.x + Math.cos(an) * rr, c.y + rnd(0.3, 3.5), c.z + Math.sin(an) * rr); fxAdd(s); motes.push(s); }
       K.fx(life, (k, dt) => { const a = Math.min(1, k * life / 0.4) * Math.min(1, (1 - k) * life / 0.6); face.material.opacity = 0.75 * a; face.rotation.z += dt * 0.08; hands[0].g.rotation.y -= dt * 0.4; hands[1].g.rotation.y -= dt * 2.4; for (const h of hands) h.m.material.opacity = 0.9 * a; for (const s of motes) s.position.y += Math.sin(k * 30 + s.id) * 0.002;
         for (const e of K.foesNear(c, r)) { K.slow(e, 0.4); if (e.atk) e.atk.t -= dt * 0.6; field.hit.add(e); } },
       () => { scene.remove(face); face.geometry.dispose(); face.material.dispose(); for (const h of hands) { scene.remove(h.g); h.m.material.dispose(); } for (const s of motes) scene.remove(s); HG.splice(HG.indexOf(field), 1);
@@ -19396,7 +19401,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     const geo = new THREE.CylinderGeometry(r, r * 1.08, h, 28, 1, true); geo.translate(0, -h / 2, 0);
     const cgeo = new THREE.CylinderGeometry(r * 0.32, r * 0.38, h, 14, 1, true); cgeo.translate(0, -h / 2, 0);
     const m = new THREE.Mesh(geo, FX.addMat(color, { map: FX.VGRAD, opacity: 0 })), c = new THREE.Mesh(cgeo, FX.addMat(o.core || WHITE, { map: FX.VGRAD, opacity: 0 }));
-    for (const x of [m, c]) { x.position.set(p.x, gy0 + h, p.z); x.scale.y = 0.001; x.renderOrder = 5; scene.add(x); }
+    for (const x of [m, c]) { x.position.set(p.x, gy0 + h, p.z); x.scale.y = 0.001; x.renderOrder = 5; fxAdd(x); }
     let landed = false; const dk = drop / life;
     K.fx(life, (k) => { const fol = o.follow && !o.follow.dead ? o.follow.g.position : null; if (fol) { m.position.x = c.position.x = fol.x; m.position.z = c.position.z = fol.z; }
       if (k < dk) { const u = k / dk, e = u * u; m.scale.y = c.scale.y = Math.max(0.001, e); m.material.opacity = (o.op ?? 0.8) * u; c.material.opacity = u; m.scale.x = m.scale.z = 0.5 + 0.5 * u; }
@@ -19410,8 +19415,8 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   const groundSun = (p, r, color, life, o = {}) => K.decal(p.x, p.z, r, color, RAYT, life, { spin: o.spin ?? 0.8, op: o.op ?? 0.95, grow: o.grow ?? 0.5, fadeIn: 20, fadeOut: 1.6, lift: 0.09 });
   // a sunburst hanging in the air (a sprite that turns and swells)
   function airSun(p, size, color, life, o = {}) {
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: RAYT, color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); s.position.copy(p); s.scale.setScalar(size * 0.3); s.renderOrder = 6; scene.add(s);
-    const gl = K.glowSprite(color, size * 0.9, 0); gl.position.copy(p); scene.add(gl);
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: RAYT, color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })); s.position.copy(p); s.scale.setScalar(size * 0.3); s.renderOrder = 6; fxAdd(s);
+    const gl = K.glowSprite(color, size * 0.9, 0); gl.position.copy(p); fxAdd(gl);
     K.fx(life, k => { const kin = Math.min(1, k * life / 0.08); const P = o.follow ? o.follow() : null; if (P) { s.position.copy(P); gl.position.copy(P); }
       s.scale.setScalar(size * (0.3 + 0.7 * kin) * (1 + (o.grow ?? 0.3) * k)); s.material.rotation += 0.02 * (o.spin ?? 1); s.material.opacity = (o.op ?? 1) * kin * Math.pow(1 - k, 1.2); gl.material.opacity = 0.7 * kin * (1 - k); },
       () => { scene.remove(s); scene.remove(gl); s.material.dispose(); gl.material.dispose(); });
@@ -19424,7 +19429,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     K.puff(new V3(x, gy(x, z) + 0.1, z), { c: color, s0: 0.1 + Math.random() * 0.12, s1: 0.02, life: 0.9 + Math.random() * 0.9, v: new V3(0, 1.2 + Math.random() * 2, 0) }); } }
   // a ring of light that climbs the body (healing)
   function climbRing(fol, color, life = 1.2, r0 = 0.8) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(r0, 0.035, 6, 48), FX.addMat(color, { opacity: 0 })); ring.rotation.x = Math.PI / 2; scene.add(ring);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r0, 0.035, 6, 48), FX.addMat(color, { opacity: 0 })); ring.rotation.x = Math.PI / 2; fxAdd(ring);
     K.fx(life, k => { const P = fol.pos || fol; ring.position.set(P.x, gy(P.x, P.z) + 0.1 + k * 2.2, P.z); ring.scale.setScalar(1 - k * 0.45); ring.material.opacity = Math.min(1, k * 8) * Math.min(1, (1 - k) * 2); }, () => { scene.remove(ring); ring.geometry.dispose(); ring.material.dispose(); });
   }
   // the full falling-light blessing on someone (pillar, rune, ring, motes)
@@ -19469,8 +19474,8 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   const markJudged = (e, t) => { if (e && !e.dead) CL.judged.set(e, Math.max(CL.judged.get(e) || 0, t)); };
 
   // ================= THE DAWNWARD (shield bubble) =================
-  const BUB = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), FX.addMat(0xffe7a0, { opacity: 0 })); BUB.visible = false; BUB.renderOrder = 7; scene.add(BUB);
-  const BUBR = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), FX.addMat(GOLD, { map: RUNE, opacity: 0 })); BUBR.rotation.x = -Math.PI / 2; BUBR.visible = false; scene.add(BUBR);
+  const BUB = new THREE.Mesh(new THREE.SphereGeometry(1, 32, 20), FX.addMat(0xffe7a0, { opacity: 0 })); BUB.visible = false; BUB.renderOrder = 7; fxAdd(BUB);
+  const BUBR = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), FX.addMat(GOLD, { map: RUNE, opacity: 0 })); BUBR.rotation.x = -Math.PI / 2; BUBR.visible = false; fxAdd(BUBR);
   const BUBG = K.glowSprite(0xffe090, 3.2, 0); BUB.add(BUBG);
   let bubFlash = 0;
   function addShield(n, secs, quiet) { const fresh = CL.shield <= 0; CL.shield += n; CL.shieldMax = Math.max(CL.shieldMax * (fresh ? 0 : 1), CL.shield); CL.shieldT = Math.max(CL.shieldT, secs); bubFlash = 1; if (!quiet) K.num(head(PL.pos), `◈ ${Math.round(CL.shield)}`, '#fff0b0', 19); }
@@ -19480,7 +19485,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     if (!spent && R >= 3 && left > 0) healMe(left * 0.5); }
 
   // ================= WINGS AND HALO (guardian and avatar) =================
-  const WG = new THREE.Group(); WG.visible = false; scene.add(WG); const WINGS = [];
+  const WG = new THREE.Group(); WG.visible = false; fxAdd(WG); const WINGS = [];
   for (const s of [1, -1]) { const piv = new THREE.Group(); piv.position.set(s * 0.1, 0.25, -0.26); WG.add(piv); const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), FX.addMat(0xfff4d0, { map: WINGT, opacity: 0 }));
     const sz = 1.9; m.scale.set(s * sz, sz, 1); m.position.set(s * (0.5 - 18 / 256) * sz, -(0.5 - 46 / 256) * sz, 0); piv.add(m); WINGS.push({ s, piv, m }); }
   const HALO = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.022, 8, 40), FX.addMat(0xffe48a, { opacity: 0 })); HALO.rotation.x = Math.PI / 2 - 0.25; HALO.position.set(0, 0.82, -0.08); WG.add(HALO);
@@ -19636,7 +19641,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   const HAM_HEAD = new THREE.BoxGeometry(0.42, 0.24, 0.24), HAM_SH = new THREE.CylinderGeometry(0.035, 0.04, 0.62, 8); HAM_SH.translate(0, -0.3, 0);
   function hammerFly(from, e, at, R, bounces, hit, tally) {
     const g = new THREE.Group(), hm = new THREE.Mesh(HAM_HEAD, new THREE.MeshBasicMaterial({ color: 0xfff0c0 })), sh = new THREE.Mesh(HAM_SH, new THREE.MeshBasicMaterial({ color: 0xffd060 })), gl = K.glowSprite(GOLD, 1.8, 0.95);
-    g.add(hm, sh, gl); scene.add(g); const tgt = () => e && !e.dead ? chest(e) : at.clone().setY(gy(at.x, at.z) + 0.3);
+    g.add(hm, sh, gl); fxAdd(g); const tgt = () => e && !e.dead ? chest(e) : at.clone().setY(gy(at.x, at.z) + 0.3);
     const d0 = hd(from, tgt()), T0 = Math.min(0.75, Math.max(0.28, d0 / 22)), arcH = 1.2 + d0 * 0.09; K.tone(330, 0.3, 'triangle', 0.03, 0, 660); K.hiss(0.3, 600, 2400, 0.06, 2);
     let acc = 0; const f = K.fx(T0, (k, dt) => { const P = tgt(); g.position.lerpVectors(from, P, k); g.position.y += Math.sin(Math.PI * k) * arcH; g.rotation.x -= dt * 18; g.rotation.y = PL.yaw;
       acc += dt; while (acc > 0.012) { acc -= 0.012; K.puff(g.position.clone().add(K.rnd3(0.15)), { c: Math.random() < 0.5 ? GOLD : PALE, s0: 0.28, s1: 0.02, life: 0.35 }); } },
@@ -19647,14 +19652,14 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
       if (bounces > 0) { let nx = null, bd = 9; for (const x of K.foesNear(L, 9)) if (!hit.has(x) && x !== e) { const dd = hd(x.g.position, L); if (dd < bd) { bd = dd; nx = x; } } if (nx) { hammerFly(P, nx, nx.g.position.clone(), R, bounces - 1, hit, tally); return; } }
       if (R >= 3 && tally.n) hammerBack(P, tally.n); });
   }
-  function hammerBack(from, n) { const gl = K.glowSprite(GOLD, 1.4, 0.9); scene.add(gl); K.fx(0.4, k => { const P = head(PL.pos); P.y -= 0.8; gl.position.lerpVectors(from, P, k * k); K.puff(gl.position.clone(), { c: PALE, s0: 0.2, s1: 0.02, life: 0.3 }); },
+  function hammerBack(from, n) { const gl = K.glowSprite(GOLD, 1.4, 0.9); fxAdd(gl); K.fx(0.4, k => { const P = head(PL.pos); P.y -= 0.8; gl.position.lerpVectors(from, P, k * k); K.puff(gl.position.clone(), { c: PALE, s0: 0.2, s1: 0.02, life: 0.3 }); },
     () => { scene.remove(gl); gl.material.dispose(); healMe(PL.maxHp * 0.04 * n); climbRing(PL, GOLD, 0.8, 0.6); }); }
   // judgment from the sky
   function judgment(e, at, R) {
     const wide = has('j_wrath') ? 1.5 : 1, r = 3.4 * wide, wind = R >= 2 ? 0.65 : 0.95, fol = e ? e.g.position : null, P0 = () => fol && !e.dead ? fol : at;
     FX.rune(at, r * 1.15, AMBER, wind + 0.9, { kind: 'holy', spin: 2.5, grow: 0.2, follow: fol }); FX.rune(at, r * 0.7, PALE, wind + 0.9, { kind: 'arcane', spin: -3, follow: fol });
     // the sky opens: a rune wheel high above, and thin seeking rays
-    const sky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), FX.addMat(GOLD, { map: RUNE, opacity: 0 })); sky.rotation.x = Math.PI / 2; scene.add(sky);
+    const sky = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), FX.addMat(GOLD, { map: RUNE, opacity: 0 })); sky.rotation.x = Math.PI / 2; fxAdd(sky);
     K.fx(wind + 0.6, (k) => { const p = P0(); sky.position.set(p.x, gy(p.x, p.z) + 14, p.z); sky.scale.setScalar(r * (0.5 + 1.2 * Math.min(1, k * 2))); sky.rotation.z += 0.05; sky.material.opacity = Math.min(1, k * 4) * Math.min(1, (1 - k) * 3) * 0.9;
       if (Math.random() < 0.35) { const a = Math.random() * 6.28, q = new V3(p.x + Math.cos(a) * r * 0.8, gy(p.x, p.z) + 0.1, p.z + Math.sin(a) * r * 0.8); FX.beam(new V3(p.x, gy(p.x, p.z) + 14, p.z), q, PALE, 0.04, 0.2, { swell: 0.3 }); } },
       () => { scene.remove(sky); sky.geometry.dispose(); sky.material.dispose(); });
@@ -19693,7 +19698,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   // the wellspring of Merith
   const GEM = new THREE.OctahedronGeometry(0.32, 0);
   function wellspring(at, R) {
-    const dur = R >= 3 ? 18 : 12, r = 6, gem = new THREE.Mesh(GEM, new THREE.MeshBasicMaterial({ color: 0xfff6d0 })), gl = K.glowSprite(0xc8ffa0, 2.6, 0.8); scene.add(gem); scene.add(gl);
+    const dur = R >= 3 ? 18 : 12, r = 6, gem = new THREE.Mesh(GEM, new THREE.MeshBasicMaterial({ color: 0xfff6d0 })), gl = K.glowSprite(0xc8ffa0, 2.6, 0.8); fxAdd(gem); fxAdd(gl);
     const Z = { p: at.clone(), r, t: 0, dur, R, acc: 0.7 }; FX.rune(at, 2.6, 0xd8ffa0, dur, { kind: 'wild', spin: 0.6 }); FX.rune(at, r, GOLD, dur, { kind: 'holy', spin: -0.2, op: 0.4 });
     skyBeam(at, 0.5, 0xe8ffc0, 0.8, { h: 18, drop: 0.1 }); K.SFX.heal(); K.tone(196, 1.4, 'sine', 0.06);
     K.fx(dur, (k, dt, F) => { const y = gy(at.x, at.z) + 1.3 + Math.sin(F.t * 2) * 0.12; gem.position.set(at.x, y, at.z); gem.rotation.y += dt * 1.6; gem.scale.setScalar(Math.min(1, F.t * 3) * Math.min(1, (dur - F.t) * 2)); gl.position.copy(gem.position); gl.material.opacity = 0.6 + 0.2 * Math.sin(F.t * 4);
@@ -19709,7 +19714,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     const r = R >= 3 ? 6.5 : 5, n = R >= 2 ? 22 : 16, dur = 3; FX.rune(at, r, AMBER, dur + 0.5, { kind: 'holy', spin: 0.8 }); K.light(head(at), AMBER, 4, r + 6, dur);
     const sky = at.clone(); sky.y = gy(at.x, at.z) + 16; airSun(sky, r * 1.6, GOLD, dur + 0.4, { grow: 0.1, op: 0.7 }); K.tone(147, dur, 'sine', 0.05, 0, 220);
     for (let i = 0; i < n; i++) later(0.1 + i / n * dur, () => { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * r, x = at.x + Math.cos(a) * d, z = at.z + Math.sin(a) * d, L = new V3(x, gy(x, z), z);
-      const top = L.clone().add(_a.set((Math.random() - 0.5) * 4, 15, (Math.random() - 0.5) * 4)); const sp = K.glowSprite(PALE, 1.2, 0.9); scene.add(sp);
+      const top = L.clone().add(_a.set((Math.random() - 0.5) * 4, 15, (Math.random() - 0.5) * 4)); const sp = K.glowSprite(PALE, 1.2, 0.9); fxAdd(sp);
       K.fx(0.16, k => { sp.position.lerpVectors(top, L, k); K.puff(sp.position.clone(), { c: GOLD, s0: 0.3, s1: 0.02, life: 0.25 }); }, () => { scene.remove(sp); sp.material.dispose(); });
       later(0.16, () => { FX.beam(top, L, GOLD, 0.12, 0.3, { swell: 0.3 }); groundSun(L, 1.5, GOLD, 0.45, { grow: 0.6 }); K.shock(L.x, L.z, 1.8, PALE, 0.3); FX.sparks(L.clone().setY(L.y + 0.2), PALE, 7, 4); K.hiss(0.15, 3000, 800, 0.05 * K.vfall(L), 1.5);
         for (const e of K.foesNear(L, 1.4)) { holy(e, [10, 14], R, { stag: 0.25 }); if (R >= 3 && K.isUndead(e)) addBurn(e, 5 * GRIM.pow(R), 5); } }); });
@@ -20601,7 +20606,7 @@ ${r.log.length ? 'What you remember of your recent deeds:\n- ' + r.log.slice(-5)
     K.decal(at.x, at.z, 6.5, 0x050805, TEX.ringSoft, 5, { op: 1, normal: true }); K.decal(at.x, at.z, 6, 0x5aff4a, TEX.runes, 5, { spin: 0.6, op: 1 }); K.decal(at.x, at.z, 3.6, 0xb0ff9a, TEX.runes, 5, { spin: -1.1, op: 0.7 });
     K.light(new V3(at.x, y + 3, at.z), 0x5aff4a, 14, 22, 4.2); K.SFX.summon(at); K.tone(36, 4, 'sawtooth', 0.07, 0, 28); K.hiss(3.5, 200, 1400, 0.16, 1.5, 'bandpass');
     const col = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.4, 30, 22, 1, true), new THREE.MeshBasicMaterial({ map: TEX.beam, color: 0x5aff4a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: DS }));
-    col.position.set(at.x, y + 15, at.z); scene.add(col); K.fx(3.4, k => { col.material.opacity = Math.sin(k * PI) * 0.8; col.scale.set(1 - k * 0.5, 1, 1 - k * 0.5); }, () => { scene.remove(col); col.geometry.dispose(); col.material.dispose(); });
+    col.position.set(at.x, y + 15, at.z); fxAdd(col); K.fx(3.4, k => { col.material.opacity = Math.sin(k * PI) * 0.8; col.scale.set(1 - k * 0.5, 1, 1 - k * 0.5); }, () => { scene.remove(col); col.geometry.dispose(); col.material.dispose(); });
     shake = Math.max(shake, 0.1); return m;
   }
   function tickRise(m, dt) {
@@ -20824,7 +20829,7 @@ ${r.log.length ? 'What you remember of your recent deeds:\n- ' + r.log.slice(-5)
   }
   // the soul-fire: a cone of green flame from the jaws; it eats at everything inside and leaves it burning
   const CONEG = new THREE.CylinderGeometry(2.4, 0.22, 1, 16, 1, true), BRM = new THREE.MeshBasicMaterial({ map: TEX.beam, color: 0x5aff3a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: DS }), BRM2 = BRM.clone();
-  BRM2.color.set(0xd8ffc0); const BR1 = new THREE.Mesh(CONEG, BRM), BR2 = new THREE.Mesh(CONEG, BRM2); BR1.visible = BR2.visible = false; BR1.frustumCulled = BR2.frustumCulled = false; scene.add(BR1, BR2);
+  BRM2.color.set(0xd8ffc0); const BR1 = new THREE.Mesh(CONEG, BRM), BR2 = new THREE.Mesh(CONEG, BRM2); BR1.visible = BR2.visible = false; BR1.frustumCulled = BR2.frustumCulled = false; fxAdd(BR1, BR2);
   const BR_LEN = 12, BR_ANG = 0.42;
   function breathDir(m, out) {
     m.J.mouth.getWorldPosition(_v3);
@@ -26881,8 +26886,8 @@ Acts you can take:\n${verbsFor(o).map(v => '- ' + v + ': ' + (EXT[v] ? EXT[v].he
     if (o.fire) { const p = at(1.1, 0.8); for (let i = 0; i < 4; i++) mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.8, 6), M.woodDark || wool, g, [p[0], p[1] + 0.1, p[2]], null, [Math.PI / 2, i * Math.PI / 4, 0]);
       for (let i = 0; i < 8; i++) { const b = i / 8 * 6.28; mesh(new THREE.DodecahedronGeometry(0.13, 0), M.stone || wool, g, [p[0] + Math.cos(b) * 0.5, p[1] + 0.06, p[2] + Math.sin(b) * 0.5]); }
       const fl = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.75, 8), new THREE.MeshBasicMaterial({ color: 0xffa030, transparent: true, opacity: 0.85 })); fl.position.set(p[0], p[1] + 0.45, p[2]); fl.userData.noOutline = true; g.add(fl); CAMP.flame = fl; if (window.FLAMES3D) FLAMES3D.fix(g);
-      const L = new THREE.PointLight(0xff9a40, 2.2, 14, 1.6); L.position.set(p[0], p[1] + 0.9, p[2]); g.add(L); CAMP.light = L; }
-    g.updateMatrixWorld(true);
+      const L = new THREE.PointLight(0xff9a40, 2.2, 14, 1.6); L.position.set(p[0], p[1] + 0.9, p[2]); g.add(L); CAMP.light = L; CAMP.fx = cx + p[0] * Math.cos(a) + p[2] * Math.sin(a); CAMP.fz = cz - p[0] * Math.sin(a) + p[2] * Math.cos(a); }
+    g.updateMatrixWorld(true); if (window.COFX) COFX.add(g);
   }
   setInterval(() => { if (CAMP.flame) { const t = performance.now() / 1000; CAMP.flame.scale.set(1 + Math.sin(t * 2.1) * 0.03, 1 + Math.sin(t * 3.1) * 0.05, 1); if (CAMP.light) CAMP.light.intensity = 2 + Math.sin(t * 2.7) * 0.15; CAMP.g.updateMatrixWorld(true); }
     if (CAMP.g && Math.hypot(PL.pos.x - CAMP.x, PL.pos.z - CAMP.z) > 45 && AREA.name === 'city') { CAMP.g.parent && CAMP.g.parent.remove(CAMP.g); CAMP.g = null; CAMP.flame = null; CAMP.light = null; } }, 80);
@@ -29386,7 +29391,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
 
   JB.list = () => MI.M.filter(m => m.walker).map(m => [m.first, m.voc, m.job ? m.job.st + ':' + m.job.D.stops[m.job.i].node : m.goal ? m.goal.type : '-', Math.round(m.jobRest || 0)]);
   JB.start = name => { const m = MI.M.find(x => x.first === name || x.name === name); if (!m) return 'none'; if (m.job) end(m, true); m.jobRest = 0; m.goal = null; return start(m); };
-  JB.shift = shift;
+  JB.shift = shift; JB.ANIM = ANIM;
 })();
 
 // ================= RELATIONSHIPS YOU CAN SEE =================
@@ -30719,6 +30724,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
   const others = () => Object.values(P), inArea = p => AREA && p.area === AREA.name;
   CO.busy = () => CO.on && others().some(p => inArea(p) && !p.dead);   // a friend is here and still fighting
   const started = () => !(MM && MM.on) && !(window.CLASSX && CLASSX.menu) && !document.body.classList.contains('clsMenu') && !(window.RACEX && RACEX.ui && RACEX.ui.open);
+  CO.started = started;
   const tell = msg => { try { toast(esc(msg)); } catch (_) {} };
   function refresh() { if (MM && MM.on && MM.page === 'coop' && MM.render) MM.render(); }
   function status(s, n) { CO.status = s; CO.note = n || ''; refresh(); }
@@ -30734,8 +30740,8 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
   function send(m, to) { if (!CO.on) return; m.from = CO.me; if (to !== undefined) m.to = to;
     if (CO.guest) put(up, m); else if (to !== undefined) put(conns[to], m); else for (const i in conns) put(conns[i], m); }
   CO.say1 = m => { if (m && m.t === 'tp') send(m); };   // shop purses (trade_sense.js)
-  CO.send = send;
-  const clogged = () => CO.guest ? jammed(up) : Object.values(conns).some(jammed);
+  CO.send = send; CO.ext = {}; CO.ticks = []; CO.allow = t => FROM_GUEST.add(t);   // coop_world.js adds its own kinds of message
+  const clogged = CO.clogged = () => CO.guest ? jammed(up) : Object.values(conns).some(jammed);
   const FROM_GUEST = new Set(['s', 'f', 'rig', 'rx', 'e', 'hit', 'chat', 'heal', 'pi', 'pj', 'xp', 'ct', 'cd', 'sp', 'bz', 'fl', 'bo', 'ol', 'tp']);
   const newCode = () => { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', r = crypto.getRandomValues(new Uint8Array(5)); return [...r].map(x => A[x % A.length]).join(''); };
   const ERR = { 'peer-unavailable': 'No game with that code is open. Ask your friend to check it.', network: 'Could not reach the matchmaker. Check your internet.', 'server-error': 'The matchmaker is not answering. Try again in a minute.', 'socket-error': 'Could not reach the matchmaker.', 'browser-incompatible': 'This browser cannot play together.', webrtc: 'The connection failed.' };
@@ -30821,7 +30827,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     Object.defineProperty(a, 'name', { get: () => p.name }); Object.defineProperty(a, 'maxHp', { get: () => p.maxHp }); Object.defineProperty(a, 'dead', { get: () => p.dead || !inArea(p) });
     Object.defineProperty(a, 'party', { get: () => inArea(p) && Math.hypot(p.pos.x - PL.pos.x, p.pos.z - PL.pos.z) < NEAR });
   }
-  function dropPlayer(id) { const p = P[id]; if (!p) return; delete P[id]; p.el.remove(); for (const r in p.rigs) dropRig(p, r); const i = ALLIES.indexOf(p.ally); if (i >= 0) ALLIES.splice(i, 1); for (const k in ENEMIES) for (const e of ENEMIES[k]) if (e.tgt === p.ally) e.tgt = null; }
+  function dropPlayer(id) { const p = P[id]; if (!p) return; delete P[id]; if (CO.onDrop) CO.onDrop(p); p.el.remove(); for (const r in p.rigs) dropRig(p, r); const i = ALLIES.indexOf(p.ally); if (i >= 0) ALLIES.splice(i, 1); for (const k in ENEMIES) for (const e of ENEMIES[k]) if (e.tgt === p.ally) e.tgt = null; }
   function clearPlayers() { for (const i of Object.keys(P)) dropPlayer(i); $('coHud').style.display = 'none'; }
   // the goblins' old brain knows only one hero: tell it who is nearest (null = this game's own)
   CO.tgt = function (at) { let best = null, bd = PL.dead ? 1e9 : Math.hypot(PL.pos.x - at.x, PL.pos.z - at.z); for (const p of others()) if (p.known && inArea(p) && !p.dead) { const d = Math.hypot(p.pos.x - at.x, p.pos.z - at.z); if (d < bd) { bd = d; best = p.ally; } } return best; };
@@ -30833,8 +30839,8 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
   const inHero = o => { for (; o; o = o.parent) if (o === W.root) return true; return false; };
   function wanted() {   // what the others should see of me
     const FM = window.DFORM, out = { me: FM && FM.id && FM.R ? [FM.R.root] : [W.root, ...[SWORD, ...SHIELDS, ...W.fist[1], ...W.fist[-1]].filter(o => o.visible)] };
-    const wy = window.WYRMX && WYRMX.m; if (window.MOUNT && MOUNT.riding && MOUNT.h) out.ride = [MOUNT.h.root]; else if (wy && !wy.dead && wy.g && wy.g.parent) out.ride = [wy.g];
-    const N = window.CLASSX && CLASSX.NEC; let n = 0; if (N) for (const m of N.list) { if (m.dead || !m.g || !m.g.parent || m === wy || n++ >= 6) continue; m._coId = m._coId || 'm' + uid++; out[m._coId] = [m.g]; }
+    const wy = window.WYRMX && WYRMX.m; const hs = window.MOUNT && (MOUNT.riding ? MOUNT.h : MOUNT.out && (MOUNT.out.root ? MOUNT.out : MOUNT.horses[MOUNT.out])); if (hs && hs.root && hs.root.parent && hs.root.visible) out.ride = [hs.root]; else if (wy && !wy.dead && wy.g && wy.g.parent) out.ride = [wy.g];
+    const N = window.CLASSX && CLASSX.NEC; let n = 0; if (N) for (const m of N.list) { if (m.dead || !m.g || !m.g.parent || m === wy || n++ >= 10) continue; m._coId = m._coId || 'm' + uid++; out[m._coId] = [m.g]; if (m.elem && m.R) m.g.userData.elemR = m.R; }
     return out;
   }
   function sigOf(roots) { let h = 7; const hm = HBM(roots); if (hm) h = h * 31 + hm.geometry.id * 131 + (roots.includes(W.root) ? HEROBODY.look | 0 : 0) | 0; const rec = (o, top) => { if (!top && !o.visible) return; if (bakeable(o)) { h = (h * 31 + o.id) | 0; h = (h * 31 + o.geometry.id) | 0; h = (h * 31 + (o.material.color ? o.material.color.getHex() : 0)) | 0; } for (const c of o.children) rec(c, false); }; for (const r of roots) { h = (h * 31 + r.id) | 0; rec(r, true); } return h; }
@@ -30865,7 +30871,8 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
       if (bakeable(o) && !kids.length && p >= 0) { o.updateMatrix(); add(o, p, o.matrix); return; }
       const k = objs.length; objs.push(o); par.push(p); if (bakeable(o)) add(o, k, _I4); for (const c of kids) rec(c, k); };
     for (const r of roots) rec(r, -1);
-    const head = { par, g: [], tex }, parts = []; let off = 0;
+    const X = []; for (const r of roots) { r.updateMatrixWorld(true); const seek = (o, a) => { if (!o.visible || X.length >= 24) return; const k = objs.indexOf(o); if (k >= 0) a = o; if (a && o !== a) { const M = o.material; let d = null; if (o.isSprite && M.color) d = ['s', M.color.getHex(), o.scale.x, M.opacity]; else if (o.userData.fire3d && M.uniforms && M.uniforms.uC && o.geometry.parameters && o.geometry.parameters.width) d = ['f', M.uniforms.uC.value.getHex(), o.geometry.parameters.width / 3.9, o.geometry.parameters.height / 1.75]; if (d) X.push([objs.indexOf(a), ...new THREE.Matrix4().copy(a.matrixWorld).invert().multiply(o.matrixWorld).elements.map(v => +v.toFixed(4)), ...d]); } for (const c of o.children) seek(c, a); }; seek(r, null); }
+    const head = { par, g: [], tex, x: X }, parts = []; let off = 0;
     const push = a => { const u = new Uint8Array(a.buffer, a.byteOffset, a.byteLength); parts.push(u); off += u.length; const pad = (4 - off % 4) % 4; if (pad) { parts.push(new Uint8Array(pad)); off += pad; } };
     for (const b of G.values()) { const nv = b.p.length / 3; let s = 1e-4; for (const v of b.p) s = Math.max(s, Math.abs(v)); head.g.push({ n: b.n, x: b.x, k: b.k, a: b.a, d: b.d, v: nv, i: b.i.length, s });
       push(dl(Int16Array.from(b.p, v => Math.round(v / s * 32767)), 3)); push(dl(Int8Array.from(b.q, v => Math.round(v * 127)), 3)); push(dl(Uint8Array.from(b.c, v => Math.round(Math.sqrt(Math.max(0, Math.min(1, v))) * 255)), 3)); if (b.x >= 0) push(Float32Array.from(b.u)); push(dl(nv > 65535 ? Uint32Array.from(b.i) : Uint16Array.from(b.i), 3)); }
@@ -30879,10 +30886,11 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
   const pump = async (bytes, S) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(S)).arrayBuffer());
   async function rebake(rid, roots, h) {
     const old = RIG[rid], r = old || (RIG[rid] = { ver: 0 }); r.sig = h; r.cand = null; r.busy = true; r.t = now();
+    const eR = roots[0].userData.elemR; if (eR && window.ELEM) { r.ver = ++uid; r.objs = ELEM.joints(eR); r.el = [eR.kind, eR.big ? 1 : 0]; r.z = new Uint8Array(0); r.last = null; r.busy = false; send({ t: 'rig', r: rid, v: r.ver, z: 0, el: r.el }); return; }
     try { const B = bake(roots); r.raw = B.bytes.length; const z = await pump(B.bytes, new CompressionStream('deflate-raw')); if (RIG[rid] !== r) return; r.ver = ++uid; r.objs = B.objs; r.z = z; r.last = null; send({ t: 'rig', r: rid, v: r.ver, z }); }
     catch (e) { CO.err = e; console.error('coop model', e); } finally { r.busy = false; }
   }
-  function sendRigs(to) { for (const [rid, r] of Object.entries(RIG)) if (r.z) { send({ t: 'rig', r: rid, v: r.ver, z: r.z }, to); r.last = null; } }
+  function sendRigs(to) { for (const [rid, r] of Object.entries(RIG)) if (r.z) { send({ t: 'rig', r: rid, v: r.ver, z: r.z, el: r.el }, to); r.last = null; } }
   function rigTick(t) {
     const want = wanted(); for (const rid in RIG) if (!want[rid]) { delete RIG[rid]; send({ t: 'rx', r: rid }); }
     if (t > sigT) { sigT = t + 0.7; for (const rid in want) { const r = RIG[rid], h = sigOf(want[rid]); if (!r) { rebake(rid, want[rid], h); continue; } if (r.busy || h === r.sig) { r.cand = null; continue; }
@@ -30895,9 +30903,10 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
       if (n) send({ t: 'f', r: rid, v: r.ver, d: new Uint8Array(buf.slice(0, n * 28)) }); }
   }
   const bytesOf = x => x instanceof Uint8Array ? x : x instanceof ArrayBuffer ? new Uint8Array(x) : x && x.buffer instanceof ArrayBuffer ? new Uint8Array(x.buffer, x.byteOffset, x.byteLength) : null;
-  function dropRig(p, rid) { const r = p.rigs[rid]; if (!r) return; delete p.rigs[rid]; scene.remove(r.g); r.g.traverse(o => { if (o.isMesh && !o.userData.isOutline) { o.geometry.dispose(); if (o.isSkinnedMesh) { o.skeleton.dispose(); return; } if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
+  function dropRig(p, rid) { const r = p.rigs[rid]; if (!r) return; delete p.rigs[rid]; scene.remove(r.g); if (r.elem) return; r.g.traverse(o => { if (o.isMesh && !o.userData.isOutline) { o.geometry.dispose(); if (o.isSkinnedMesh) { o.skeleton.dispose(); return; } if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
   async function gotRig(p, m) {
-    const z = bytesOf(m.z), rid = str(m.r, 12); if (!z || z.length > 6e6 || (!p.rigs[rid] && Object.keys(p.rigs).length > 9)) return;
+    if (Array.isArray(m.el)) { const id = str(m.r, 12); if (!window.ELEM || !ELEM.kinds.includes(m.el[0]) || (!p.rigs[id] && Object.keys(p.rigs).length > 13)) return; const R = ELEM.build(m.el[0], !!m.el[1]), g = new THREE.Group(); g.add(R.root); g.visible = false; dropRig(p, id); scene.add(g); const N = ELEM.joints(R); p.rigs[id] = { g, N, v: m.v, T: N.map(() => null), fresh: true, elem: R }; for (const f of p.wait || []) if (f.r === id && f.v === m.v) gotFrame(p, f); p.wait = []; return; }
+    const z = bytesOf(m.z), rid = str(m.r, 12); if (!z || z.length > 6e6 || (!p.rigs[rid] && Object.keys(p.rigs).length > 13)) return;
     const raw = await pump(z, new DecompressionStream('deflate-raw')); if (raw.length > 4e7 || P[p.id] !== p || (p.rigs[rid] && p.rigs[rid].v >= m.v)) return;
     const jl = new DataView(raw.buffer).getUint32(0), H = JSON.parse(new TextDecoder().decode(raw.subarray(4, 4 + jl))); let o = 4 + jl; const take = (T, n) => { const a = new T(raw.buffer, o, n); o += a.byteLength; o += (4 - o % 4) % 4; return a; };
     const g = new THREE.Group(), N = H.par.map(() => new THREE.Group()); H.par.forEach((q, i) => (q >= 0 && q < i ? N[q] : g).add(N[i]));
@@ -30911,7 +30920,8 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
       set('position', Float32Array.from(ps, v => v / 32767 * b.s), 3); set('normal', Float32Array.from(nr, v => v / 127), 3); set('color', Uint16Array.from(cl, v => (v / 255) ** 2 * 65535), 3, true); set('aM', A(Uint8Array, 4), 4, true); set('aD', A(Uint8Array, 4), 4, true); set('skinIndex', A(Uint8Array, 4).map(v => Math.min(v, b.b.length - 1)), 4); set('skinWeight', A(Uint8Array, 4), 4, true); geo.setIndex(new THREE.BufferAttribute(ul(take(b.v > 65535 ? Uint32Array : Uint16Array, b.i), 3).slice(), 1));
       const me = new THREE.SkinnedMesh(geo, SCULPT.matFor(0xffffff)); me.bind(new THREE.Skeleton(b.b.map(i => N[i]), b.m.map(x => new THREE.Matrix4().fromArray(x))), new THREE.Matrix4()); me.frustumCulled = false; me.castShadow = me.receiveShadow = true; me.userData.char = me.userData.noOutline = me.userData.sculpt = me.userData.rKeep = true; me.raycast = () => {}; (N[b.r] || g).add(me);
       if (b.fur) { const n = Math.min(14, Math.max(1, Math.round(num(b.fur.n, 1)))), len = Math.min(0.1, Math.max(0, num(b.fur.len))); for (let i = 1; i <= n; i++) { const f = new THREE.SkinnedMesh(geo, SCULPT.matFor(0xffffff, { shell: { t: i / n, len } })); f.bind(me.skeleton, new THREE.Matrix4()); f.frustumCulled = false; f.receiveShadow = true; Object.assign(f.userData, me.userData); f.raycast = () => {}; me.parent.add(f); } } }
-    try { addOutlines(g); } catch (_) {} g.userData.char = true; g.visible = false; dropRig(p, rid); scene.add(g);
+    try { addOutlines(g); } catch (_) {} if (Array.isArray(H.x) && window.COFX && window.CLASSX) { for (const a of H.x.slice(0, 24)) { const at = N[a[0]]; if (!at || !a.slice(1, 17).every(Number.isFinite)) continue; const M = new THREE.Matrix4().fromArray(a.slice(1, 17)), o = a[17] === 'f' ? COFX.flame({ c: a[18], r: a[19], h: a[20] }) : CLASSX.K.glowSprite(num(a[18], 0xffffff) | 0, 1, clamp(num(a[20], 0.8), 0, 1)); M.decompose(o.position, o.quaternion, o.scale); at.add(o); } if (window.FLAMES3D) FLAMES3D.fix(g); }
+    g.userData.char = true; g.visible = false; dropRig(p, rid); scene.add(g);
     p.rigs[rid] = { g, N, v: m.v, T: N.map(() => null), fresh: true };
     for (const f of p.wait || []) if (f.r === rid && f.v === m.v) gotFrame(p, f); p.wait = [];
   }
@@ -30931,7 +30941,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
   }
 
   // ================= FOES =================
-  const owner = (a, x, z) => { let o = 99; if (AREA.name === a && Math.hypot(PL.pos.x - x, PL.pos.z - z) < NEAR) o = CO.me; for (const p of others()) if (p.known && p.area === a && p.id < o && Math.hypot(p.tp.x - x, p.tp.z - z) < NEAR) o = p.id; return o; };
+  const owner = CO.owner = (a, x, z) => { let o = 99; if (AREA.name === a && Math.hypot(PL.pos.x - x, PL.pos.z - z) < NEAR) o = CO.me; for (const p of others()) if (p.known && p.area === a && p.id < o && Math.hypot(p.tp.x - x, p.tp.z - z) < NEAR) o = p.id; return o; };
   let dyn = 1;
   function foeTick(t) {
     for (const e of ENEMIES[AREA.name] || []) if (e._coMine) { if (e.dead) { e._coMine = 0; e._coHit = now(); send({ t: 'hit', id: e.nid, d: 1, h: 0, k: 1 }); } else if (t - e._coMine > 12) e._coMine = 0; }   // it bled, burned or was finished off some other way after my blow
@@ -31066,6 +31076,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     if (CO.guest && P[0] && t - P[0].seen > 20 && up) { P[0].seen = t; try { up.close(); } catch (_) {} return; }
     if (beat % 2 === 0) { send({ t: 's', a: AREA.name, x: +PL.pos.x.toFixed(2), z: +PL.pos.z.toFixed(2), y: +PL.yaw.toFixed(2), h: Math.ceil(PL.hp), m: PL.maxHp, d: PL.dead || !started() ? 1 : 0, l: PROGX.PROG.lv || 1, n: myName(), g: CO.pg }); if (others().length) foeTick(t); }
     if (others().length) rigTick(t);
+    for (const f of CO.ticks) f(t, beat);
     partyTick(t); contractTick(t);
     if (!CO.guest && beat % 30 === 0) { send({ t: 'w', c: window.MINDS && MINDS.C ? MINDS.C.t : null, x: window.WEATHER ? WEATHER.kind : null, v: window.WAR ? WAR.net() : null }); }
     if (beat % 30 === 7 && others().length) { spawns(); preyTick(); bossTick(); }
@@ -31097,6 +31108,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     else if (m.t === 'cd') gotPaid(p, m);
     else if (m.t === 'tp') { if (window.TSENSE) TSENSE.got(m); }
     else if (m.t === 'heal') { if (!PL.dead) { healPlayer(clamp(num(m.n), 0, 200)); tell(p.name + ' heals you.'); } }
+    else if (Object.prototype.hasOwnProperty.call(CO.ext, m.t)) CO.ext[m.t](p, m);
     else if (m.t === 'chat') say(p.name, str(m.x, 160), COL[p.id]);
   }
   { const _wt = worldTick; worldTick = function (dt) { _wt(dt); if (CO.on) try { showPlayers(Math.min(0.1, dt || 0)); } catch (e) { if (!CO.err) console.error('coop', e); CO.err = e; } }; }
@@ -34419,7 +34431,7 @@ window.SCULPT = (() => {
 (function () {
   const K = window.CLASSX && CLASSX.K; if (!K || typeof updateBody !== 'function') return;
   const V3 = THREE.Vector3, C = THREE.Color, sc = v => Math.max(0, Math.min(1, v)), ADD = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide };
-  const FIRE = new C(0xff7a1e), SOUL = new C(0x3cff4a), HOTF = new C(1, 0.9, 0.6), HOTS = new C(0.82, 1, 0.72), g = new THREE.Group(); g.visible = false; scene.add(g);
+  const FIRE = new C(0xff7a1e), SOUL = new C(0x3cff4a), HOTF = new C(1, 0.9, 0.6), HOTS = new C(0.82, 1, 0.72), g = new THREE.Group(); g.visible = false; fxAdd(g);
   const E = window.EMBER = { g, k: 0, flare: 0, col: FIRE.clone(), force: null };
   const U = { uT: { value: 0 }, uF: { value: 0 }, uK: { value: 0 }, uC: { value: E.col }, uH: { value: HOTF } };
   const raw = o => { o.userData.noOutline = o.userData.noBake = o.userData.noGhost = true; o.raycast = () => {}; o.frustumCulled = false; o.castShadow = o.receiveShadow = false; g.add(o); return o; };
@@ -35084,12 +35096,12 @@ window.SCULPT = (() => {
     const pot = new THREE.Group(); g.add(pot); for (let i = 0; i < 3; i++) { const b = i / 3 * 6.283 + 0.4, v = new V3(Math.cos(b) * 0.62, 0, Math.sin(b) * 0.62), o = put(new THREE.CylinderGeometry(0.02, 0.026, 1.42, 6), wood, [v.x * 0.5, 0.63, v.z * 0.5]); o.quaternion.setFromUnitVectors(new V3(0, 1, 0), new V3(-v.x, 1.26, -v.z).normalize()); pot.add(o); }
     pot.add(put(new THREE.CylinderGeometry(0.006, 0.006, 0.4, 4), ash, [0, 1.06, 0]), put(new THREE.LatheGeometry([[0, 0], [0.12, 0.01], [0.18, 0.08], [0.17, 0.18], [0.14, 0.22], [0.16, 0.24], [0.15, 0.24], [0.13, 0.21], [0, 0.2]].map(q => new THREE.Vector2(...q)), 20), iron, [0, 0.62, 0])); pot.visible = TL.has('pot');
     const fl = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.7, 8), new THREE.MeshBasicMaterial({ color: 0xffa030, transparent: true, opacity: 0.85 })); fl.position.set(0, 0.42, 0); fl.userData.noOutline = true; g.add(fl);
-    (A.name === 'city' ? CITY : A.group).add(g); g.updateMatrixWorld(true); try { if (window.FLAMES3D) FLAMES3D.fix(g); } catch (e) { console.warn(e); }
+    (A.name === 'city' ? CITY : A.group).add(g); g.updateMatrixWorld(true); try { if (window.FLAMES3D) FLAMES3D.fix(g); } catch (e) { console.warn(e); } if (window.COFX) COFX.add(g);
     const spot = { p: new V3(p.x, 0, p.z), r: 2.1, can: () => !!TL.fire && !COOKING.open, label: () => TL.has('pot') ? 'Cook or brew at the fire' : 'Cook at the fire', go: () => COOKING.open_('cook') }; A.spots.push(spot);
     TL.fire = { g, pot, area: A, x: p.x, z: p.z, spot, until: nowS() + BURN, at: new V3(p.x, y + 0.8, p.z), L: null }; PL.yaw = Math.atan2(p.x - PL.pos.x, p.z - PL.pos.z); toast('You build a campfire.'); return 'The fire catches. You can cook here now.'; };
-  TL.nearFire = () => { if (TL.fire && TL.fire.area === AREA && Math.hypot(TL.fire.x - PL.pos.x, TL.fire.z - PL.pos.z) < 3.6) return true; const c = window.REST && REST.camp; return !!(c && c.flame && AREA.name === 'city' && Math.hypot(c.x - PL.pos.x, c.z - PL.pos.z) < 4.5); };
+  TL.nearFire = () => { if (TL.fire && TL.fire.area === AREA && Math.hypot(TL.fire.x - PL.pos.x, TL.fire.z - PL.pos.z) < 3.6) return true; if (TL.friendFire && TL.friendFire()) return true; const c = window.REST && REST.camp; return !!(c && c.flame && AREA.name === 'city' && Math.hypot(c.x - PL.pos.x, c.z - PL.pos.z) < 4.5); };
   // why a dish or a draught can't be made here (empty when it can)
-  TL.why = m => !TL.nearFire() ? 'You need a lit campfire beside you. Build one on the CRAFT page.' : m === 'brew' && !TL.has('pot') ? 'You need a pot over the fire to brew. Make a clay pot on the CRAFT page, or an iron one at the forge.' : '';
+  TL.why = m => !TL.nearFire() ? 'You need a lit campfire beside you. Build one on the CRAFT page.' : m === 'brew' && !TL.has('pot') && !(TL.friendFire && (TL.friendFire() || {}).pot) ? 'You need a pot over the fire to brew. Make a clay pot on the CRAFT page, or an iron one at the forge.' : '';
   setInterval(() => { const f = TL.fire; if (!f) return; if (nowS() > f.until) { douse(); toast('Your campfire has burned out.'); return; } f.pot.visible = TL.has('pot'); if (f.area !== AREA || Math.hypot(f.x - PL.pos.x, f.z - PL.pos.z) > 35) { unlit(f); return; }
     if (K && K.light && (!f.L || f.L.w <= 0 || f.L.L.position.distanceTo(f.at) > 0.1)) f.L = K.light(f.at, 0xff9a40, 4, 11, 900); }, 700);
 })();
@@ -35198,7 +35210,7 @@ window.SCULPT = (() => {
   const eyes = (p, c, x, y, z, s) => { for (const k of SIDES) { const e = K.glowSprite(c, s, 0.9); e.position.set(x * k, y, z); p.add(e); } };
   const D = { fire: { legs: 0, hip: 0.98, sh: [0.4, 0.5], s: 1.12 }, stone: { legs: 1, hip: 0.86, sh: [0.46, 0.5], s: 1.4 }, frost: { legs: 1, hip: 0.86, sh: [0.4, 0.5], s: 1.2 }, storm: { legs: 0, hip: 1.02, sh: [0.46, 0.46], s: 1.15 } };
   function build(kind, big) {
-    const d = D[kind], root = new THREE.Group(), R = { kind, root, d, ua: {}, fa: {}, th: {}, sn: {}, spin: [] }, body = R.body = G(root, 0, d.hip, 0), sp = R.spine = G(body); R.head = G(sp, 0, kind === 'stone' ? 0.6 : 0.66, kind === 'stone' ? 0.12 : 0.05);
+    const d = D[kind], root = new THREE.Group(), R = { kind, big: !!big, root, d, ua: {}, fa: {}, th: {}, sn: {}, spin: [] }, body = R.body = G(root, 0, d.hip, 0), sp = R.spine = G(body); R.head = G(sp, 0, kind === 'stone' ? 0.6 : 0.66, kind === 'stone' ? 0.12 : 0.05);
     for (const s of SIDES) { R.ua[s] = G(sp, d.sh[0] * s, d.sh[1], 0); R.ua[s].rotation.order = 'ZXY'; R.fa[s] = G(R.ua[s], 0.02 * s, -0.4, 0); if (d.legs) { R.th[s] = G(body, 0.18 * s, -0.04, 0); R.sn[s] = G(R.th[s], 0, -0.38, 0); } }
     if (kind === 'fire') { flame(body, 0.34, 0.95, 0, -0.8, 0); flame(sp, 0.2, 0.7, 0, 0.42, -0.2); for (const s of SIDES) { flame(R.ua[s], 0.14, 0.5, 0.06 * s, 0.06, 0); flame(R.fa[s], 0.13, 0.42, 0, -0.42, 0.02); } flame(R.head, 0.13, 0.5, 0, 0.13, -0.03); eyes(R.head, 0xffd070, 0.047, 0.1, 0.13, 0.12); if (window.FLAMES3D) FLAMES3D.fix(root); }
     if (kind === 'stone') eyes(R.head, 0xffc050, 0.047, 0.1, 0.13, 0.1);
@@ -35241,7 +35253,7 @@ window.SCULPT = (() => {
     e._ed = true; const R = e.R, P = e.pos, c = COL[R.kind], par = e.g.parent || scene, hard = R.kind !== 'storm' && !e._quick && e.g.visible; e.g.updateMatrixWorld(true);
     for (let i = 0; i < 12; i++) K.puff(new V3(P.x + rnd(-0.4, 0.4), P.y + rnd(0.3, 1.8), P.z + rnd(-0.4, 0.4)), { c, s0: 0.3, s1: 0.03, life: 0.8, v: new V3(rnd(-1, 1), rnd(0.3, 1.6), rnd(-1, 1)) });
     if (hard) for (const j of [R.spine, R.head, R.body, ...SIDES.flatMap(s => [R.ua[s], R.fa[s], R.th[s], R.sn[s]])]) for (const m of j ? j.children.filter(o => o.isMesh && !o.userData.fire3d) : []) {
-      par.attach(m); const v = new V3(rnd(-1.4, 1.4), rnd(0.6, 2.4), rnd(-1.4, 1.4)), w = new V3(rnd(-3, 3), rnd(-3, 3), rnd(-3, 3)), s0 = m.scale.clone();
+      par.attach(m); if (window.COFX) COFX.add(m); const v = new V3(rnd(-1.4, 1.4), rnd(0.6, 2.4), rnd(-1.4, 1.4)), w = new V3(rnd(-3, 3), rnd(-3, 3), rnd(-3, 3)), s0 = m.scale.clone();
       K.fx(1.9, (k, dd) => { v.y -= 12 * dd; m.position.addScaledVector(v, dd); const g = K.gyA(m.position.x, m.position.z) + 0.14; if (m.position.y < g) { m.position.y = g; v.set(v.x * 0.4, Math.abs(v.y) * 0.22, v.z * 0.4); w.multiplyScalar(0.5); } m.rotation.x += w.x * dd; m.rotation.z += w.z * dd; m.scale.copy(s0).multiplyScalar(Math.max(0.01, 1 - sm(0.6, 1, k))); }, () => m.removeFromParent());
     }
     e.g.visible = false; const v = K.vfall(P); if (R.kind === 'stone') K.hiss(0.6, 500, 90, 0.25 * v, 0.7, 'lowpass'); else if (R.kind === 'frost') for (let i = 0; i < 5; i++) K.tone(1800 + Math.random() * 2000, 0.14, 'triangle', 0.02 * v, i * 0.04); else K.hiss(0.6, 2400, 300, 0.12 * v, 0.8);
@@ -35310,7 +35322,156 @@ window.SCULPT = (() => {
     } catch (e) { if (EL.err.length < 5) { EL.err.push(e.stack); console.error('elementals', e); } }
     return r;
   };
-  Object.assign(EL, { call, build, mine, spot });
+  Object.assign(EL, { call, build, mine, spot, kinds: Object.keys(D), joints: R => [R.root, R.body, R.spine, R.head, ...SIDES.flatMap(s => [R.ua[s], R.fa[s], R.th[s], R.sn[s]])].filter(Boolean) });
+})();
+
+// ================= CO-OP: THE REST OF THE WORLD (after coop.js) =================
+// Friends see what you do, not only where you are:
+// * every spell, arrow, banner, trap, campfire and tent: anything a class puts into the scene through fxAdd is described once and then
+//   followed joint by joint; loose sparks and smoke (puff) are sent in bundles.
+// * felled trees, broken rocks, picked plants and worked veins; friends' campfires can be cooked at.
+// * townsfolk, adventurers (your hired companions too), caravans and deer stand in the same places: whoever is nearest (lowest seat first) leads.
+// Handle: window.COFX { add, puff, obs, stats }, window.COWORLD { adv(A, dt) }
+(function () {
+  const CO = window.COOP, KX = window.CLASSX && CLASSX.K; if (!CO || !KX) return;
+  const V3 = THREE.Vector3, Q = THREE.Quaternion, now = () => performance.now() / 1000, num = (v, d = 0) => Number.isFinite(v) ? v : d, str = (v, n) => String(v == null ? '' : v).slice(0, n), others = () => Object.values(CO.players);
+  const FX = window.COFX = { mute: 0, obs: new Map(), err: null, stats: { ob: 0, rows: 0, puffs: 0, got: 0 } }, fail = e => { if (!FX.err) { FX.err = e; console.error('coop world', e); } };
+  const bytes = x => x instanceof Uint8Array ? x : x instanceof ArrayBuffer ? new Uint8Array(x) : x && x.buffer instanceof ArrayBuffer ? new Uint8Array(x.buffer, x.byteOffset, x.byteLength) : null;
+  const f32 = x => { const u = bytes(x); return u && u.length % 4 === 0 ? new Float32Array(u.slice().buffer) : null; }, u8 = a => new Uint8Array(a.buffer.slice(a.byteOffset, a.byteOffset + a.byteLength));
+  const here = (x, z, r) => others().some(p => p.known && p.area === AREA.name && Math.hypot(p.tp.x - x, p.tp.z - z) < r);
+  for (const t of ['fx', 'ob', 'om', 'ox', 'oc', 'og', 'ot', 'nd', 'cf', 'np', 'dr']) CO.allow(t);
+
+  // ================= SENDING: what my hero puts into the world =================
+  const LIVE = [], SEEN = new WeakSet(), sentG = new Set(), sentT = new Set(), gKey = new WeakMap(), tKey = new WeakMap(); let uid = 1, tid = 1, area = '', roster = '', puffs = [];
+  FX.add = o => { if (!o || !o.isObject3D || SEEN.has(o) || FX.mute || CO.applying) return; SEEN.add(o); LIVE.push({ o, id: 0 }); if (LIVE.length > 400) for (let i = LIVE.length - 1; i >= 0; i--) if (!LIVE[i].o.parent && !LIVE[i].id) LIVE.splice(i, 1); };
+  for (const o of window.COFXQ || []) FX.add(o); window.COFXQ = null;
+  FX.puff = (p, o) => { if (!CO.on || FX.mute || CO.applying || puffs.length > 900 || !others().length) return; const v = o.v; puffs.push(p.x, p.y, p.z, v ? v.x : 0, v ? v.y : 0, v ? v.z : 0, cHex(o.c), o.s0 ?? 0.3, o.s1 ?? 0.05, o.life || 0.6, o.g || 0, o.drag || 0, (o.op ?? 0.9) * (o.normal ? -1 : 1)); };
+  const _c = new THREE.Color(), cHex = c => c && c.isColor ? c.getHex() : typeof c === 'number' ? c : c ? _c.set(c).getHex() : 0xffffff;
+  // a shape is named by what it is made of, so each is only ever sent once
+  function geo(g) {
+    const at = g.attributes, ps = at.position; if (!ps || ps.isInterleavedBufferAttribute || ps.count > 6000) return null; let k = gKey.get(g);
+    if (!k) { let h = ps.count * 31 + (at.uv ? 7 : 0) + (at.color ? 3 : 0); const a = ps.array, st = Math.max(1, Math.floor(a.length / 400)); for (let i = 0; i < a.length; i += st) h = (Math.imul(h, 31) + Math.round(a[i] * 1000)) | 0; if (at.uv) for (let i = 0; i < at.uv.array.length; i += st) h = (Math.imul(h, 31) + Math.round(at.uv.array[i] * 1000)) | 0; k = 'g' + (h >>> 0).toString(36) + ps.count; gKey.set(g, k); }
+    if (!sentG.has(k)) { sentG.add(k); const flat = (b, w) => { const r = new Float32Array(b.count * w); for (let i = 0; i < b.count; i++) { r[i * w] = b.getX(i); r[i * w + 1] = b.getY(i); if (w > 2) r[i * w + 2] = b.getZ(i); } return u8(r); };
+      CO.send({ t: 'og', k, p: flat(ps, 3), n: at.normal ? flat(at.normal, 3) : 0, u: at.uv ? flat(at.uv, 2) : 0, c: at.color ? flat(at.color, 3) : 0, i: g.index ? u8(Uint32Array.from(g.index.array)) : 0 }); }
+    return k;
+  }
+  function tex(m) { const im = m && m.image; if (!im || !im.width) return 0; if (im === glowTex.image) return 'glow'; let k = tKey.get(im); if (!k) tKey.set(im, k = 't' + tid++);
+    if (!sentT.has(k)) { sentT.add(k); try { const c = document.createElement('canvas'), s = Math.min(1, 256 / Math.max(im.width, im.height)); c.width = Math.max(1, Math.round(im.width * s)); c.height = Math.max(1, Math.round(im.height * s)); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); CO.send({ t: 'ot', k, u: c.toDataURL('image/webp', 0.85) }); } catch (e) { return 0; } }
+    return k; }
+  const mapOf = m => { const k = tex(m); return k ? [k, m.repeat.x, m.repeat.y, m.offset.x, m.offset.y, m.wrapS === THREE.RepeatWrapping ? 1 : 0] : 0; };
+  function flameOf(o) { const p = o.geometry.parameters, u = o.material.uniforms; if (!p || !u || !u.uC || !p.width) return null; return { k: 'f', r: +(p.width / 3.9).toFixed(3), h: +(p.height / 1.75).toFixed(3), c: u.uC.value.getHex() }; }
+  function mat(o) {
+    const m = o.material; if (!m || Array.isArray(m)) return null; if (o.userData.fire3d) return o.visible ? flameOf(o) : null;
+    if (m.isShaderMaterial) { const u = m.uniforms && m.uniforms.uC; if (!u || o.isPoints) return null; return { k: o.geometry.type === 'PlaneGeometry' ? 'g' : 'b', c: u.value.getHex(), z: o.geometry.parameters && o.geometry.parameters.width || 1, o: 0.9, a: o.geometry.type === 'PlaneGeometry' ? 1 : 0 }; }
+    const d = { k: m.isSpriteMaterial ? 's' : m.isPointsMaterial ? 'p' : m.isLineBasicMaterial ? 'l' : m.isMeshStandardMaterial ? 'm' : m.isMeshToonMaterial ? 't' : 'b', c: m.color ? m.color.getHex() : 0xffffff, o: m.transparent ? m.opacity : 1, x: m.transparent ? 1 : 0, a: m.blending === THREE.AdditiveBlending ? 1 : 0, w: m.depthWrite ? 1 : 0, s: m.side | 0, v: m.vertexColors ? 1 : 0, m: m.map ? mapOf(m.map) : 0 };
+    if (m.isMeshStandardMaterial) { d.r = m.roughness; d.e = m.metalness; } if (m.emissive && m.emissiveIntensity > 0) { d.g = m.emissive.getHex(); d.i = m.emissiveIntensity; } if (m.wireframe) d.f = 1; if (m.flatShading) d.h = 1; if (m.rotation) d.q = m.rotation; if (m.isPointsMaterial) d.z = m.size; if (m.polygonOffset) d.y = 1; if (m.alphaTest) d.j = m.alphaTest; return d;
+  }
+  // a thing becomes a list of joints: [parent, look or 0, shape or 0, draw order]
+  function describe(root) {
+    const N = [], D = [], rec = (o, p) => { if (N.length >= 90 || o.isLight || o.userData.isOutline || o.isInstancedMesh || o.isSkinnedMesh) return; let m = 0, g = 0;
+      if (o.isMesh || o.isSprite || o.isPoints || o.isLine) { m = mat(o); if (m && !o.isSprite && m.k !== 'f' && m.k !== 'g') { g = geo(o.geometry); if (!g) m = 0; } if (!m && !o.children.length) return; }
+      const i = N.length; N.push(o); D.push([p, m || 0, g || 0, o.renderOrder | 0, o.castShadow ? 1 : 0]); for (const c of o.children) rec(c, i); };
+    rec(root, -1); return D.some(d => d[1]) ? { N, D } : null;
+  }
+  const W = 13, _v = new V3();
+  function rows(L, full, out, t) { L.N.forEach((o, i) => { const p = o.position, q = o.quaternion, s = o.scale, m = o.material, A = [L.id, i, p.x, p.y, p.z, q.x, q.y, q.z, q.w, s.x, s.y, s.z, (o.visible ? 1 : -1) * (m && m.transparent && m.opacity != null ? Math.max(0.001, m.opacity) : 1)]; if (i === 0 && o.parent && o.parent !== scene) { o.getWorldPosition(_v); A[2] = _v.x; A[3] = _v.y; A[4] = _v.z; const wq = o.getWorldQuaternion(new Q()); A[5] = wq.x; A[6] = wq.y; A[7] = wq.z; A[8] = wq.w; }
+      const B = L.last[i]; let ch = full || !B; for (let j = 2; j < W && !ch; j++) if (Math.abs(A[j] - B[j]) > (j < 5 ? 0.004 : 0.01)) ch = true; if (!ch) return; L.last[i] = A; out.push(...A); }); }
+  let allT = 0;
+  function sendFX(t) {
+    const r = Object.keys(CO.players).join(); if (r !== roster) { roster = r; sentG.clear(); sentT.clear(); for (const L of LIVE) L.id = 0; for (const n of PROGX.NODES) n._cwS = 0; cfSig = ''; }   // someone new: tell everything again
+    if (AREA.name !== area) { area = AREA.name; CO.send({ t: 'oc' }); for (const L of LIVE) L.id = 0; puffs.length = 0; }
+    if (!r || !CO.started()) { puffs.length = 0; return; }
+    const gone = [], out = [], slow = t - allT > 3; if (slow) allT = t; let n = 0;
+    for (let i = LIVE.length - 1; i >= 0; i--) { const L = LIVE[i], o = L.o; let up = o; while (up.parent) up = up.parent; const on = up === scene;
+      if (!on) { if (L.id) gone.push(L.id); LIVE.splice(i, 1); SEEN.delete(o); continue; }
+      o.getWorldPosition(_v); const show = o.visible && n < 90 && here(_v.x, _v.z, 110);
+      if (!show) { if (L.id) { gone.push(L.id); L.id = 0; } continue; } n++;
+      if (!L.id) { const d = describe(o); if (!d) continue; L.id = uid++; L.N = d.N; L.last = []; FX.stats.ob++; CO.send({ t: 'ob', i: L.id, a: area, n: d.D }); rows(L, true, out, t); }
+      else if (out.length < W * 160 && !CO.clogged()) rows(L, false, out, t); }
+    if (out.length) { FX.stats.rows += out.length / W; CO.send({ t: 'om', d: u8(Float32Array.from(out)) }); }
+    if (gone.length) CO.send({ t: 'ox', L: gone });
+    if (puffs.length) { let P = puffs; puffs = []; if (P.length > 13 * 60) { const k = Math.ceil(P.length / 13 / 60), Z = []; for (let i = 0; i < P.length; i += 13 * k) Z.push(...P.slice(i, i + 13)); P = Z; } if (!CO.clogged() && here(P[0], P[2], 90)) { FX.stats.puffs += P.length / 13; CO.send({ t: 'fx', a: area, d: u8(Float32Array.from(P)) }); } }
+  }
+
+  // ================= RECEIVING =================
+  const ext = CO.ext, GEO = p => p.cwG || (p.cwG = new Map()), TEX = p => p.cwT || (p.cwT = new Map());
+  ext.fx = (p, m) => { if (m.a !== AREA.name) return; const a = f32(m.d); if (!a) return; FX.mute++; try { for (let i = 0; i + 13 <= a.length && i < 13 * 80; i += 13) { if (!a.subarray(i, i + 13).every(Number.isFinite)) continue; KX.puff(_v.set(a[i], a[i + 1], a[i + 2]), { v: new V3(a[i + 3], a[i + 4], a[i + 5]), c: a[i + 6] | 0, s0: Math.min(8, a[i + 7]), s1: Math.min(8, a[i + 8]), life: Math.min(6, a[i + 9]), g: a[i + 10], drag: a[i + 11], op: Math.abs(a[i + 12]), normal: a[i + 12] < 0 }); } } finally { FX.mute--; } };
+  ext.og = (p, m) => { const G = GEO(p), k = str(m.k, 24); if (G.has(k) || G.size > 500) return; const ps = f32(m.p); if (!ps || ps.length > 18000 || ps.length % 3) return; const n = ps.length / 3, g = new THREE.BufferGeometry(), set = (nm, x, w) => { const a = x && f32(x); if (a && a.length === n * w) g.setAttribute(nm, new THREE.BufferAttribute(a, w)); };
+    g.setAttribute('position', new THREE.BufferAttribute(ps, 3)); set('normal', m.n, 3); set('uv', m.u, 2); set('color', m.c, 3); const u = m.i && bytes(m.i); if (u) { const ix = new Uint32Array(u.slice().buffer); if (ix.length < 60000 && ix.every(v => v < n)) g.setIndex(new THREE.BufferAttribute(ix, 1)); } G.set(k, g); };
+  ext.ot = (p, m) => { const u = String(m.u || ''), T = TEX(p); if (u.length > 400000 || T.size > 80 || !/^data:image\/(webp|png|jpeg);base64,/.test(u)) return; const im = new Image(); im.src = u; T.set(str(m.k, 12), im); };
+  function texFor(p, a) { if (!Array.isArray(a)) return null; if (a[0] === 'glow') return glowTex; const im = TEX(p).get(a[0]); if (!im) return null; const t = new THREE.Texture(im); t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(num(a[1], 1), num(a[2], 1)); t.offset.set(num(a[3]), num(a[4])); if (a[5]) t.wrapS = t.wrapT = THREE.RepeatWrapping; if (im.complete && im.width) t.needsUpdate = true; else im.addEventListener('load', () => { t.needsUpdate = true; }); return t; }
+  FX.flame = d => { const r = Math.min(2, Math.max(0.005, num(d.r, 0.1))), h = Math.min(4, Math.max(0.02, num(d.h, 0.3))), o = new THREE.Mesh(new THREE.ConeGeometry(r, h, 8), new THREE.MeshBasicMaterial({ color: num(d.c, 0xffa030) | 0, transparent: true, opacity: 0.49 })); o.userData.noOutline = true; return o; };
+  function make(p, d, k) {
+    if (!d || typeof d !== 'object') return new THREE.Group(); if (d.k === 'f') return FX.flame(d); if (d.k === 'g') { const g = new THREE.Group(); g.add(KX.glowSprite(d.c | 0, Math.min(6, num(d.z, 1) * 0.9), 0.8)); return g; }
+    const o = { color: d.c | 0, transparent: !!d.x || !!d.a, opacity: num(d.o, 1), blending: d.a ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: !!d.w && !d.a }, map = d.m ? texFor(p, d.m) : null; if (map) o.map = map;
+    if (d.k === 's') { if (d.q) o.rotation = num(d.q); return new THREE.Sprite(new THREE.SpriteMaterial(o)); }
+    const g = GEO(p).get(k); if (!g) return new THREE.Group(); if (d.v && g.attributes.color) o.vertexColors = true;
+    if (d.k === 'p') return new THREE.Points(g, new THREE.PointsMaterial(Object.assign(o, { size: Math.min(4, num(d.z, 0.1)) }))); if (d.k === 'l') return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: o.color, transparent: o.transparent, opacity: o.opacity }));
+    if (d.s === 2) o.side = THREE.DoubleSide; else if (d.s === 1) o.side = THREE.BackSide; if (d.f) o.wireframe = true; if (d.j) o.alphaTest = num(d.j); if (d.y) { o.polygonOffset = true; o.polygonOffsetFactor = -4; }
+    if (d.k !== 'b') { if (!g.attributes.normal) g.computeVertexNormals(); if (d.g) { o.emissive = d.g | 0; o.emissiveIntensity = Math.min(4, num(d.i, 1)); } }
+    let mt; if (d.k === 'm') { o.roughness = num(d.r, 0.8); o.metalness = num(d.e); o.flatShading = !!d.h; mt = new THREE.MeshStandardMaterial(o); } else if (d.k === 't') { o.gradientMap = G_CLOTH; mt = new THREE.MeshToonMaterial(o); } else mt = new THREE.MeshBasicMaterial(o);
+    return new THREE.Mesh(g, mt);
+  }
+  function kill(key) { const r = FX.obs.get(key); if (!r) return; FX.obs.delete(key); scene.remove(r.root); for (const o of r.N) if (o.material && !o.userData.fire3d) { if (o.material.map && o.material.map !== glowTex) o.material.map.dispose(); o.material.dispose(); } }
+  const clear = p => { for (const [k, r] of [...FX.obs]) if (r.p === p) kill(k); };
+  ext.ob = (p, m) => { if (!Array.isArray(m.n) || m.n.length > 100 || str(m.a, 24) !== AREA.name) return; const key = p.id + ':' + num(m.i); kill(key); if (FX.obs.size > 240) return; const N = []; FX.mute++;
+    try { m.n.forEach((d, i) => { const o = Array.isArray(d) ? make(p, d[1], d[2]) : new THREE.Group(); o.userData.noOutline = true; o.raycast = () => {}; o.renderOrder = num(d[3]) | 0; if (d[4] && o.isMesh) o.castShadow = o.receiveShadow = true; o.frustumCulled = false; N.push(o); if (i) (N[num(d[0])] || N[0]).add(o); });
+      const r = { p, root: N[0], N, T: [], fresh: true, area: AREA.name }; r.root.visible = false; scene.add(r.root); if (window.FLAMES3D) FLAMES3D.fix(r.root); FX.obs.set(key, r); FX.stats.got++; } finally { FX.mute--; } };
+  ext.om = (p, m) => { const a = f32(m.d); if (!a) return; for (let i = 0; i + W <= a.length; i += W) { const r = FX.obs.get(p.id + ':' + a[i]), j = a[i + 1]; if (!r || !r.N[j]) continue; let ok = true; for (let k = 2; k < W; k++) if (!Number.isFinite(a[i + k])) ok = false; if (ok) r.T[j] = a.slice(i + 2, i + W); } };
+  ext.ox = (p, m) => { for (const i of Array.isArray(m.L) ? m.L : []) kill(p.id + ':' + i); };
+  ext.oc = p => clear(p);
+  const _q = new Q(), _s = new V3();
+  function show(dt) {
+    const k = 1 - Math.exp(-dt * 18);
+    for (const [key, r] of [...FX.obs]) { const p = r.p; if (CO.players[p.id] !== p || r.area !== AREA.name || p.area !== AREA.name) { kill(key); continue; }
+      for (let j = 0; j < r.N.length; j++) { const t = r.T[j], o = r.N[j]; if (!t) continue; _v.set(t[0], t[1], t[2]); _q.set(t[3], t[4], t[5], t[6]); if (r.fresh || o.position.distanceToSquared(_v) > 400) { o.position.copy(_v); o.quaternion.copy(_q); o.scale.set(t[7], t[8], t[9]); } else { o.position.lerp(_v, k); o.quaternion.slerp(_q, k); o.scale.lerp(_s.set(t[7], t[8], t[9]), k); }
+        o.visible = t[10] > 0; if (o.material && o.material.transparent && !o.userData.fire3d) o.material.opacity = Math.abs(t[10]); }
+      if (r.T[0]) r.fresh = false; else r.root.visible = false; }
+    for (const p of others()) for (const id in p.rigs) { const e = p.rigs[id].elem; if (e && p.rigs[id].g.visible) { for (const w of e.spin) w.rotation.y += w.userData.w * dt; if (e.orb) e.orb.rotation.y += dt * 1.4; } }
+  }
+
+  // ================= WHAT IS FELLED, MINED AND PICKED =================
+  const keyOf = n => n._cwK || (n._cwK = n.kind === 'sheep' ? 'sheep|' + PROGX.NODES.filter(q => q.kind === 'sheep').indexOf(n) : `${n.area}|${n.kind}|${n.x.toFixed(1)}|${n.z.toFixed(1)}`); let NMAP = null, NN = -1;
+  const find = k => { if (!NMAP || NN !== PROGX.NODES.length) { NN = PROGX.NODES.length; NMAP = new Map(PROGX.NODES.map(n => [keyOf(n), n])); } return NMAP.get(k); };
+  function nodesOut(t) { const L = []; for (const n of PROGX.NODES) { if (!n.down) { n._cwS = 0; n._cwR = 0; continue; } if (n._cwS || n._cwR) continue; n._cwS = 1; L.push([keyOf(n), Math.round(Math.max(1, n.until - t))]); if (L.length >= 60) break; } if (L.length) CO.send({ t: 'nd', L }); }
+  ext.nd = (p, m) => { for (const r of Array.isArray(m.L) ? m.L.slice(0, 60) : []) { if (!Array.isArray(r)) continue; const n = find(str(r[0], 60)); if (!n || n.down) continue; n.down = true; n.until = now() + Math.min(400, Math.max(1, num(r[1], 60))); n._cwR = 1; try { n.hide && n.hide(n); } catch (e) { fail(e); } } };
+
+  // ================= FIRES A FRIEND HAS BUILT =================
+  let cfSig = '', cfT = 0; const TL = window.TOOLS;
+  function fireOut(t) { if (!TL) return; const L = [], f = TL.fire, c = window.REST && REST.camp; if (f) L.push([f.area.name, f.x, f.z, TL.has('pot') ? 1 : 0]); if (c && c.g && c.flame) L.push(['city', c.fx ?? c.x, c.fz ?? c.z, 0]); const sg = JSON.stringify(L); if (sg === cfSig && t - cfT < 10) return; cfSig = sg; cfT = t; CO.send({ t: 'cf', L }); }
+  const undo = p => { for (const f of p.cwF || []) { const i = f.A.spots.indexOf(f.spot); if (i >= 0) f.A.spots.splice(i, 1); } p.cwF = []; };
+  ext.cf = (p, m) => { undo(p); if (!TL || !Array.isArray(m.L)) return; for (const r of m.L.slice(0, 2)) { if (!Array.isArray(r) || !Object.prototype.hasOwnProperty.call(AREAS, r[0])) continue; const A = AREAS[r[0]], f = { A, x: num(r[1]), z: num(r[2]), pot: !!r[3], p }; f.spot = { p: new V3(f.x, 0, f.z), r: 2.1, can: () => CO.players[p.id] === p && !COOKING.open, label: () => (f.pot || TL.has('pot') ? 'Cook or brew' : 'Cook') + ` at ${p.name.replace(/[<>&]/g, '')}'s fire`, go: () => COOKING.open_('cook') }; A.spots.push(f.spot); p.cwF.push(f); } };
+  if (TL) { TL.friendFire = () => { if (CO.on) for (const p of others()) for (const f of p.cwF || []) if (f.A === AREA && Math.hypot(f.x - PL.pos.x, f.z - PL.pos.z) < 3.6) return f; return null; }; }
+
+  // ================= TOWNSFOLK, ADVENTURERS, CARAVANS, DEER =================
+  const NID = new Map(); NPCS.forEach(n => { let k = n.adv ? n.id : `${n.kind || ''}|${n.key || ''}|${Math.round(n.g.position.x)}|${Math.round(n.g.position.z)}`; while (NID.has(k)) k += '+'; n._cwId = k; NID.set(k, n); });
+  const lead = n => { const P = n.g.position; return CO.owner('city', P.x, P.z) === CO.me; };
+  function folkOut(t) {
+    if (!others().some(p => p.area === 'city')) return; const L = [];
+    for (const n of NPCS) { if (!n._cwId || !n.g) continue; const P = n.g.position; if (n.adv) { if (n.host !== 'city' || n.dead || (!n.pp && (AREA.name !== 'city' || !lead(n)))) continue; if (!n.pp && n._cw && t - n._cw.t < 2 && n._cw.pp) continue; } else if (AREA.name !== 'city' || /^(merchant|smith|guard|sit|stand)$/.test(n.kind) || n.olGone || n.olDead || !lead(n)) continue;
+      if (!others().some(p => p.area === 'city' && Math.hypot(p.tp.x - P.x, p.tp.z - P.z) < 100)) continue;
+      const vis = n.adv ? !n.resting : n.abed ? false : n.g.visible || Math.hypot(camera.position.x - P.x, camera.position.z - P.z) > 85, at = n.atk, r = [n._cwId, +P.x.toFixed(2), +P.y.toFixed(2), +P.z.toFixed(2), +n.g.rotation.y.toFixed(2), (vis ? 1 : 0) | (n.pp ? 2 : 0) | (n.run ? 4 : 0), n.mode || '', n.jobAnim || '', at ? at.kind || '' : '', at ? +num(at.t).toFixed(2) : 0], sg = r.join();
+      if (sg === n._cwSg && t - n._cwST < 1) continue; n._cwSg = sg; n._cwST = t; L.push(r); if (L.length >= 70) break; }
+    if (L.length) CO.send({ t: 'np', L });
+  }
+  const MODES = new Set(['walk', 'stand', 'sit', 'drink', 'bard']), ATK = new Set(['melee', 'shot', 'cast', 'heal', 'summon', 'drink']);
+  ext.np = (p, m) => { const t = now(); for (const r of Array.isArray(m.L) ? m.L.slice(0, 80) : []) { const n = Array.isArray(r) && NID.get(r[0]); if (!n) continue; const x = num(r[1]), z = num(r[3]), pp = !!(r[5] & 2); if (n.pp || (!pp && CO.owner('city', x, z) < p.id) || (!pp && n._cw && n._cw.pp && n._cw.from !== p.id && t - n._cw.t < 2)) continue;
+      n._cw = { x, y: num(r[2]), z, yaw: num(r[4]), vis: !!(r[5] & 1), pp, run: !!(r[5] & 4), mode: MODES.has(r[6]) ? r[6] : '', job: window.JOBS && JOBS.ANIM && Object.prototype.hasOwnProperty.call(JOBS.ANIM, r[7]) ? r[7] : null, ak: ATK.has(r[8]) ? r[8] : '', at: num(r[9]), from: p.id, t }; } };
+  const led = n => CO.on && n._cw && now() - n._cw.t < 2.2 && CO.players[n._cw.from];
+  function follow(n, dt) { const N = n._cw, P = n.g.position, x0 = P.x, z0 = P.z, d = Math.hypot(N.x - P.x, N.z - P.z), k = 1 - Math.exp(-dt * 6); if (d > 8) P.set(N.x, N.y, N.z); else { P.x += (N.x - P.x) * k; P.y += (N.y - P.y) * k; P.z += (N.z - P.z) * k; } let dy = N.yaw - n.g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); n.g.rotation.y += dy * k; return d > 8 ? 0 : Math.min(6, Math.hypot(P.x - x0, P.z - z0) / Math.max(dt, 0.001)); }
+  { const _un = updateNPC; updateNPC = function (n, dt, t) {
+      if (!n || n.adv || !led(n) || n.talking || n.olGone || n.olDead || (n.ol && n.ol.dead) || AREA.name !== 'city') return _un.apply(this, arguments);
+      try { const N = n._cw, sp = follow(n, dt); if (n.faith) return _un.apply(this, arguments); const vis = N.vis && camera.position.distanceTo(n.g.position) < 90; n.g.visible = vis; if (!vis) return; if (N.mode) n.mode = N.mode; n.mb += ((sp > 0.15 ? 1 : 0) - n.mb) * Math.min(1, dt * 7); n.phase += sp * dt * Math.PI * 2 / 1.05; n.jobAnim = N.job; n.lookAt = Math.hypot(PL.pos.x - n.g.position.x, PL.pos.z - n.g.position.z) < 2.5 ? PL.pos : null; animPerson(n, dt, t); } catch (e) { fail(e); } }; }
+  window.COWORLD = { adv(A, dt) { if (A.pp || A.talking || !led(A)) { if (A._cwA) { A._cwA = 0; A.atk = null; } return false; } const N = A._cw; A._cwA = 1; A.host = 'city'; A.resting = !N.vis; A.tgt = null; A.path = null; A.spd = follow(A, dt); if (N.ak) { if (!A.atk || A.atk.kind !== N.ak || N.at < A.atk.t - 0.6) A.atk = { kind: N.ak, t: N.at, done: true, net: true }; else A.atk.t += dt; } else A.atk = null; return true; }, NID };
+  function deerOut() { const D = window.WILDLIFE && WILDLIFE.deer; if (!D || !D.length) return; const L = []; D.forEach((d, i) => { const o = CO.owner('city', d.x, d.z); if (o === CO.me || (o === 99 && !CO.guest)) L.push([i, +d.x.toFixed(1), +d.z.toFixed(1), +d.yaw.toFixed(2), d.st, +num(d.tx).toFixed(1), +num(d.tz).toFixed(1), +num(d.dir).toFixed(2)]); }); const m = { t: 'dr', n: D.length, L }; if (!CO.guest && window.__cv) m.c = __cv.CARS.map(c => [c.id, +c.s.toFixed(1), c.state === 'halt' ? 1 : 0, +num(c.dwell).toFixed(1), c.hi, c.at ? c.R.halts.indexOf(c.at) : -1]); CO.send(m); }
+  ext.dr = (p, m) => { const D = window.WILDLIFE && WILDLIFE.deer; if (D && m.n === D.length && Array.isArray(m.L)) for (const r of m.L.slice(0, 40)) { const d = D[r[0]], x = num(r[1]), z = num(r[2]); if (!d || (CO.owner('city', x, z) < p.id)) continue; d.h = [x, z]; if (Math.hypot(d.x - x, d.z - z) > 6) { d.x = x; d.z = z; d.yaw = num(r[3]); } else { d.x += (x - d.x) * 0.35; d.z += (z - d.z) * 0.35; } d.tx = num(r[5]); d.tz = num(r[6]); if (r[4] === 'flee' && d.st !== 'flee') { d.st = 'flee'; d.t = 4; d.dir = num(r[7]); } }
+    if (CO.guest && p.id === 0 && window.__cv && Array.isArray(m.c)) for (const r of m.c) { const c = __cv.CARS.find(q => q.id === r[0]), R = __cv.RIDE; if (!c || (R && R.on && R.c === c)) continue; const ds = Math.abs(num(r[1]) - c.s), st = r[2] ? 'halt' : 'drive'; if (ds < 4 && st === c.state) continue; c.s = num(r[1], c.s); c.hi = Math.max(0, num(r[4]) | 0) % c.R.halts.length; c.state = st; c.dwell = num(r[3]); c.at = r[5] >= 0 ? c.R.halts[r[5]] || null : null; c.hailed = st === 'halt' && !c.at; c.hail = c.hailed ? 20 : 0; } };
+
+  // ================= EVERY BEAT =================
+  CO.ticks.push((t, beat) => { try { if (!AREA) return; sendFX(t); if (!others().length || !CO.started()) return; if (beat % 3 === 1) folkOut(t); if (beat % 8 === 3) { nodesOut(t); fireOut(t); } if (beat % 10 === 5 && AREA.name === 'city') deerOut(); } catch (e) { fail(e); } });
+  CO.onDrop = p => { clear(p); undo(p); for (const g of GEO(p).values()) g.dispose(); };
+  { const _wt = worldTick; worldTick = function (dt) { const r = _wt.apply(this, arguments); if (FX.obs.size || CO.on) try { show(Math.min(0.1, dt || 0)); } catch (e) { fail(e); } return r; }; }
+  { const _ue = updateEnemies; updateEnemies = function () { FX.mute++; try { return _ue.apply(this, arguments); } finally { FX.mute--; } }; }   // foes make their own sparks in every game
 })();
 
 // ================= GUIDE: the way out of dungeons, prey kept for contracts, and the Controls & Guide pages =================
