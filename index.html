@@ -4745,7 +4745,7 @@ const RLM_NOGRASS = [[-50, 152, 40], [205, -78, 24], [40, 140, 16]]; // snow, sc
   const SPIKES = [];
   function iceBurst(x, z, r) { const g = new THREE.Group(); AREA.group.add(g); g.position.set(x, groundAt(x, z), z); for (let i = 0; i < 7; i++) { const a = i / 7 * PI * 2 + Math.random(), d = i ? r * (0.3 + Math.random() * 0.55) : 0; mesh(SPIKEG, MAT.iceShard, g, [Math.cos(a) * d, -0.1, Math.sin(a) * d], [1, 0.6 + Math.random() * 0.8, 1], [(Math.random() - 0.5) * 0.5, 0, (Math.random() - 0.5) * 0.5], true); } SPIKES.push({ g, t: 0 }); }
   const SCORCH = [];
-  function scorch(x, z, r) { const m = mesh(new THREE.CircleGeometry(r * 0.8, 20), basic(0x120806, { transparent: true, opacity: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }), AREA.group, [x, groundAt(x, z) + 0.03, z], null, [-PI / 2, 0, 0], true); m.castShadow = false; SCORCH.push({ m, t: 0 }); }
+  function scorch(x, z, r) { const m = mesh(new THREE.CircleGeometry(r * 1.1, 32), basic(0x120806, { map: glowTex, transparent: true, opacity: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3 }), AREA.group, [x, groundAt(x, z) + 0.03, z], null, [-PI / 2, 0, 0], true); m.castShadow = false; SCORCH.push({ m, t: 0 }); }
   function tickSpikes(dt) { for (let i = SPIKES.length - 1; i >= 0; i--) { const s = SPIKES[i]; s.t += dt; const k = s.t < 0.12 ? s.t / 0.12 : s.t < 1.6 ? 1 : Math.max(0, 1 - (s.t - 1.6) / 0.8); s.g.scale.set(1, Math.max(0.01, k), 1); if (s.t > 2.4) { s.g.parent.remove(s.g); SPIKES.splice(i, 1); } }
     for (let i = SCORCH.length - 1; i >= 0; i--) { const s = SCORCH[i]; s.t += dt; s.m.material.opacity = 0.7 * Math.max(0, 1 - s.t / 12); if (s.t > 12) { s.m.parent.remove(s.m); SCORCH.splice(i, 1); } } }
 
@@ -5138,7 +5138,7 @@ const RLM_NOGRASS = [[-50, 152, 40], [205, -78, 24], [40, 140, 16]]; // snow, sc
   }
 
   function pickTarget(e, P) { let best = null, bd = 1e9; if (!PL.dead) { bd = Math.hypot(PL.pos.x - P.x, PL.pos.z - P.z); best = 'pl'; }
-    for (const a of ALLIES) if ((!e.realm || a.coop) && !a.dead && a.pos) { const d = Math.hypot(a.pos.x - P.x, a.pos.z - P.z); if (d < bd) { bd = d; best = a; } } return [best, bd]; }
+    for (const a of ALLIES) if ((!e.realm || a.coop || a.isMinion) && !a.dead && a.pos) { const d = Math.hypot(a.pos.x - P.x, a.pos.z - P.z); if (d < bd) { bd = d; best = a; } } return [best, bd]; }
   const wpick = (a) => a[Math.floor(Math.random() * a.length)];
   function chooseAtk(e, d) {
     const K = e.K, A = K.atk, melee = ['swing', 'slam', 'bite', 'claw', 'scratch', 'sweep'], inReach = d < e.rad + e.reach + 0.35;
@@ -5497,9 +5497,9 @@ const RLM_NOGRASS = [[-50, 152, 40], [205, -78, 24], [40, 140, 16]]; // snow, sc
     tower(bt2, CX - 13.4, CZ + 7.4, 2.0, 7.5, { ruin: true });
     // fallen roof beams, charred
     const wb = batch(); for (const [x, z, a, l] of [[CX - 4, CZ + 2.6, 0.3, 6], [CX + 2, CZ - 3, -0.2, 5], [CX - 7, CZ - 2.5, 1.2, 4]]) wb.add(BOX, [x, gy(x, z) + 0.2, z], [0.05, a, 0.12], [l, 0.35, 0.35]);
-    [bt.done(CM.stone, CITY), bt2.done(CM.stoneLt, CITY), wb.done(toon(0x2a201a, G_CLOTH), CITY)].forEach(outl);
+    RLM.chapel = [bt.done(CM.stone, CITY), bt2.done(CM.stoneLt, CITY)]; RLM.chapelWood = wb.done(toon(0x2a201a, G_CLOTH), CITY); [...RLM.chapel, RLM.chapelWood].forEach(outl);
     // scorched flagstones inside
-    drape(new THREE.PlaneGeometry(26, 10, 26, 10), CX - 1, CZ, 0.04, toon(0xa89a8a, G_CLOTH, { map: TX.basalt, polygonOffset: true, polygonOffsetFactor: -1 }));
+    RLM.chapelFloor = drape(new THREE.PlaneGeometry(26, 10, 26, 10), CX - 1, CZ, 0.04, toon(0xa89a8a, G_CLOTH, { map: TX.basalt, polygonOffset: true, polygonOffsetFactor: -1 }));
     // pews, broken and scattered
     for (let r = 0; r < 5; r++) for (const s of [-1, 1]) { if ((r + (s > 0 ? 1 : 0)) % 4 === 3) continue; const x = CX - 8 + r * 2.4, z = CZ + s * 2.4, g = place(new THREE.Group(), x, z, (Z() - 0.5) * 0.3); CITY.add(g); g.position.y += 0.04;
       mesh(new THREE.BoxGeometry(0.45, 0.08, 2.6), M.woodDark, g, [0, 0.45, 0]); mesh(new THREE.BoxGeometry(0.08, 0.5, 2.6), M.woodDark, g, [-0.22, 0.75, 0]); for (const k of [-1.1, 1.1]) mesh(new THREE.BoxGeometry(0.4, 0.45, 0.08), M.woodDark, g, [0, 0.22, k]);
@@ -5521,7 +5521,7 @@ const RLM_NOGRASS = [[-50, 152, 40], [205, -78, 24], [40, 140, 16]]; // snow, sc
     const gb = batch(), gd = batch(); for (let r = 0; r < 3; r++) for (let c = 0; c < 6; c++) { const x = CX - 7 + c * 2.6 + (Z() - 0.5) * 0.5, z = CZ + 10 + r * 2.6, y = gy(x, z);
       if ((r * 6 + c) % 4 === 1) { gd.add(BOX, [x, y + 0.01, z + 0.9], null, [0.8, 0.04, 1.6]); gb.add(BOX, [x + 0.9, y + 0.12, z + 0.9], [0, Z(), 0.2], [0.5, 0.28, 1.2]); }
       gb.add(BOX, [x, y + 0.35, z], [(Z() - 0.5) * 0.25, (Z() - 0.5) * 0.3, (Z() - 0.5) * 0.25], [0.6, 0.95 + Z() * 0.4, 0.14]); CITY_COLL.push({ x, z, r: 0.35 }); }
-    outl(gb.done(CM.stoneLt, CITY)); gd.done(toon(0x2a1e16, G_CLOTH), CITY, true);
+    RLM.chapelGraves = gb.done(CM.stoneLt, CITY); outl(RLM.chapelGraves); gd.done(toon(0x2a1e16, G_CLOTH), CITY, true);
     for (const [x, z] of [[CX - 9, CZ + 16], [CX + 8, CZ + 17]]) deadTree(x, z, 1.1);
     bones(CX + 3, CZ + 13, 5); bones(CX - 6, CZ - 14, 4);
   }
@@ -5751,11 +5751,17 @@ const RLM_NOGRASS = [[-50, 152, 40], [205, -78, 24], [40, 140, 16]]; // snow, sc
       glowS(DEEPG, 0xff6a20, w * 3, [x * 0.97, LAVA_Y + 2, -50 + (z + 50) * 0.97], 0.7); } }
 
   // ---------- bone spires, chained ruins, braziers ----------
-  function spire(x, z, h, parent = DEEPG, lean = 0) { const g = grp(parent, [x, 0, z]); g.rotation.set(lean, Z() * 6, 0); let y = 0, rr = 0.55 * (h / 8 + 0.4), node = g;
-    for (let i = 0; i < 6; i++) { const L = h / 6, s = grp(node, [0, y ? L : 0, 0]); s.rotation.set((Z() - 0.5) * 0.25, 0, 0.12 + (Z() - 0.5) * 0.1); mesh(new THREE.CylinderGeometry(rr * 0.78, rr, L, 7), i % 2 ? MAT.bone : MAT.boneD, s, [0, L / 2, 0]);
-      mesh(new THREE.SphereGeometry(rr * 1.12, 8, 6), MAT.boneD, s, [0, 0, 0], [1, 0.55, 1], null, true); if (i < 4) for (const k of [-1, 1]) mesh(new THREE.ConeGeometry(rr * 0.22, rr * 1.4, 5), MAT.bone, s, [k * rr * 0.9, L * 0.55, 0], null, [0, 0, -k * 1.1]);
-      rr *= 0.8; node = s; y = 1; }
-    mesh(new THREE.ConeGeometry(rr, h / 5, 6), MAT.bone, node, [0, h / 6 + h / 10, 0]); mesh(SPH, MAT.bone, g, [0.6, 0.18, 0.3], [0.2, 0.18, 0.24], [0.3, 1, 0]); addOutlines(g); if (parent === DEEPG) DEEP.C.push({ x, z, r: 0.7 * (h / 8 + 0.4) }); return g; }
+  // a great tusk or rib standing out of the ground: one curved horn, ringed like old ivory, dark at the root
+  function tusk(pts, r0, tip = 0.05, T = 44, Rs = 14) { const g = hornGeo(pts, r0, tip, T, Rs), P = g.attributes.position, C = new Float32Array(P.count * 3), cv = new THREE.CatmullRomCurve3(pts.map(p => new V3(...p))), c = new V3(), v = new V3(), hx = (a, b) => { const q = Math.sin(a * 127.1 + b * 311.7) * 43758.5; return q - Math.floor(q); };
+    for (let i = 0; i <= T; i++) { const t = i / T, wv = Math.sin(t * 46 + Math.sin(t * 9) * 2), ring = 1 + 0.05 * wv * (1 - t) + 0.14 * Math.exp(-t * 9); cv.getPointAt(t, c);
+      for (let k = 0; k <= Rs; k++) { const q = i * (Rs + 1) + k, a = k / Rs * PI * 2, fl = 1 + 0.035 * Math.sin(a * 3 + t * 5) + 0.02 * Math.sin(a * 7 + i * 0.4); v.fromBufferAttribute(P, q).sub(c).multiplyScalar(ring * fl).add(c); P.setXYZ(q, v.x, v.y, v.z);
+        const st = 0.82 + 0.18 * hx(k % Rs, 3) - 0.16 * Math.max(0, wv) + (hx(i, k % Rs) - 0.5) * 0.06, m = Math.min(1, t * 2.4); C[q * 3] = (0.16 + 0.36 * m) * st; C[q * 3 + 1] = (0.125 + 0.29 * m) * st; C[q * 3 + 2] = (0.09 + 0.18 * m) * st; } }
+    g.setAttribute('color', new THREE.BufferAttribute(C, 3)); g.computeVertexNormals(); return g; }
+  function spire(x, z, h, parent = DEEPG, lean = 0) { const IV = RLM.IVORY || (RLM.IVORY = Object.assign(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 }), { name: 'rz' })); RLM.tusk = tusk;
+    const g = grp(parent, [x, 0, z]); g.rotation.set(lean, Z() * 6, 0); const r = 0.5 * (h / 8 + 0.4), b = h * (0.16 + Z() * 0.12), put = (pts, r, tip) => { const m = mesh(tusk(pts, r, tip), IV, g, [0, 0, 0], null, null, true); m.castShadow = true; m.userData.noOutline = true; };
+    put([[0, -0.6, 0], [-b * 0.35, h * 0.22, 0.05], [-b * 0.4, h * 0.5, 0.1], [b * 0.15, h * 0.78, 0.1], [b * 1.1, h, 0]], r, 0.04);
+    if (Z() < 0.7) { const s = 0.35 + Z() * 0.25, k = Z() < 0.5 ? 1 : -1; put([[k * r * 1.5, -0.4, r], [k * (r * 1.5 + b * 0.5), h * s * 0.4, r * 1.2], [k * (r * 1.6 + b * 0.4), h * s, r * 1.4]], r * 0.55, 0.06); }
+    if (parent === DEEPG) DEEP.C.push({ x, z, r: 0.7 * (h / 8 + 0.4) }); return g; }
   function ruinPair(x, z, ry, h1, h2) { const g = grp(DEEPG, [x, 0, z]); g.rotation.y = ry; for (const [s, h] of [[-1, h1], [1, h2]]) { mesh(new THREE.BoxGeometry(1.1, 0.35, 1.1), MAT.basaltD, g, [s * 2.2, 0.17, 0]); mesh(new THREE.CylinderGeometry(0.4, 0.46, h, 8), MAT.basalt, g, [s * 2.2, h / 2 + 0.3, 0]);
       mesh(new THREE.BoxGeometry(0.95, 0.3, 0.95), MAT.basaltD, g, [s * 2.2, h + 0.4, 0], null, [0, 0, s * 0.08]); }
     g.updateMatrixWorld(true); const a = new V3(-2.2, Math.min(h1, h2) * 0.85, 0).applyMatrix4(g.matrixWorld), b = new V3(2.2, Math.min(h1, h2) * 0.85, 0).applyMatrix4(g.matrixWorld); chainBetween(DEEPG, a, b, 1.1);
@@ -5783,7 +5789,7 @@ const RLM_NOGRASS = [[-50, 152, 40], [205, -78, 24], [40, 140, 16]]; // snow, sc
     const gl = glowS(g, 0xffd070, 1.4, [0, 1.2, 0], 0.5); RLM.chestGlint = gl;
     DEEP.spots.push({ p: new V3(x, 0, z), r: 1.9, can: () => !F().deepChest, label: () => 'Open the tyrant\'s tithe-chest', go: () => { F().deepChest = true; sfxNote(); gainGold(140); addItem('brimstone', 3); addItem('emberglass', 2); addItem('potion', 2); syncState(true); } }); }
   // island G: the brutes' butchery
-  { const x = 36, z = -66; for (const [dx, dz] of [[-2, 2], [2.5, -1.5]]) bones(x + dx, z + dz, 6); spire(x + 3, z + 3, 6.5); ruinPair(x - 1, z - 3.5, 1.9, 2.4, 1.6); }
+  { const x = 36, z = -66; spire(x + 3, z + 3, 6.5); ruinPair(x - 1, z - 3.5, 1.9, 2.4, 1.6); }
 
   // ---------- THE HALL OF THE EMBER TYRANT (island E) ----------
   const EX = 0, EZ = -98; RLM.EX = EX; RLM.EZ = EZ;
@@ -10364,7 +10370,7 @@ const WAYD = window.WAYD = {};
     const arch = DGK.arch(1.6, 0.8, -9, g0 - D + 1.4); DGK.wall(BL, [-1.6, 1.5], [1.6, 1.5], () => g0 - 0.3, arch, 0.6, g0 - D - 0.3); DGK.archRing(BL, o => [o, 1.55, 0], 0.8, g0 - D + 1.4, 0.8, 9); DGK.blocks(g, BL);
     // great roof slabs, each a step lower than the last
     for (let i = 0; i < 7; i++) { const z = 6.9 - i * 0.82; box(g, ST, 3.7, 0.55, 0.95, 0, g0 + fl(z + 0.4) + 2.95, z, (Z() - 0.5) * 0.04, (Z() - 0.5) * 0.03, (Z() - 0.5) * 0.03); }
-    for (const s of [-1, 1]) box(g, M.BLACK, 0.1, 7, 8, s * 1.95, g0 - 1.4, 4); box(g, M.BLACK, 4, 0.1, 6.5, 0, g0 + 2.1, 3.9, -0.56); 
+    for (const s of [-1, 1]) box(g, M.BLACK, 0.1, 6, 6.4, s * 1.95, g0 - 1.6, 3.2); box(g, M.BLACK, 3, 0.1, 5, 0, g0 + 1.7, 3.3, -0.56); 
     plane(g, 2.2, 3.2, voidMat(0x3ce8a0), 0, g0 - D + 1.2, 1.15);
     // the dead in the walls: niches of skulls, and corpse-candles that light when the king falls
     const bone = new THREE.MeshStandardMaterial({ color: 0x75694e, roughness: 0.85 }), wax = new THREE.MeshStandardMaterial({ color: 0x857d62, roughness: 0.6 }), open = WAYD.open = grp(g, [0, 0, 0]);
@@ -10460,6 +10466,203 @@ const WAYD = window.WAYD = {};
       for (const s of [-1, 1]) for (let i = 0; i < 4; i++) { const x = s * 2.3, y = 0.4 + i * 0.8, z = i * 1.8; put(ar, new THREE.CylinderGeometry(0.05, 0.07, 0.26, 8), new THREE.MeshStandardMaterial({ color: 0xd8d0b4 }), x, y + 0.13, z); put(ar, new THREE.ConeGeometry(0.035, 0.14, 7), new THREE.MeshBasicMaterial({ color: 0x9affd0 }), x, y + 0.33, z).castShadow = false; RLM.glowS(ar, 0x5affb0, 1.1, [x, y + 0.35, z], 0.4); } }
   }
   { const _w = worldTick; worldTick = function (dt) { _w(dt); uT.value = (uT.value + dt) % 3600; if (AREA.name === 'city') WAYD.barrow(dt); else if (AREA.name === 'under') for (const e of WAYD.eyes) e.material.opacity = 0.65 + Math.sin(uT.value * 1.9) * 0.2; }; }
+}
+// ================= THE LOWER REALMS, REBUILT: carved shelves, real caverns, moving fire, and the giants that stand in them =================
+// materials and small things change at load; the heavy stone is only carved the first time you go there (the loading screen hides it)
+const RBLD = window.RBLD = { built: {}, bob: [], eyes: [], lava: {}, beams: [], fans: {}, calm: {} };
+{
+  const PI = Math.PI, TAU = PI * 2, rr0 = mulberry32(90210), Z = () => rr0(), uT = { value: 0 }, f3 = DGK.f3, V = (x, y, z) => new V3(x, y, z);
+  const NOISE = `float h1(vec2 p){p=fract(p*vec2(127.31,311.73));p+=dot(p,p+34.23);return fract(p.x*p.y);}
+    float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
+    float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vn(p);p=mat2(1.6,1.2,-1.2,1.6)*p+7.3;a*=.5;}return s;}`;
+  const END = `\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}`;
+  const VS = `varying vec2 vU; varying vec3 vW, vNn; void main(){ vU=uv; vec4 w=modelMatrix*vec4(position,1.); vW=w.xyz; vNn=normalize(mat3(modelMatrix)*normal); gl_Position=projectionMatrix*viewMatrix*w; }`;
+  const shader = (frag, u = {}, o = {}) => new THREE.ShaderMaterial(Object.assign({ uniforms: Object.assign({ uT }, u), vertexShader: VS, fragmentShader: 'varying vec2 vU; varying vec3 vW, vNn; uniform float uT;' + NOISE + frag + END }, o));
+  const ADDB = { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending };
+  const col = h => ({ value: new THREE.Color(h) });
+  // ---------- fire: plates of black crust riding on it, splitting along glowing seams ----------
+  const lavaMat = (fogc, far, hot = 1) => shader(`uniform vec3 uF; uniform float uFar, uH; void main(){ vec2 p=vW.xz*.085; vec2 q=vec2(fbm(p+uT*.013),fbm(p+vec2(5.2,1.3)-uT*.011)); vec2 w=p+q*1.7;
+      float n=fbm(w*1.1+vec2(uT*.012,0.)); float fine=fbm(w*7.+3.); float seam=1.-abs(2.*fbm(w*2.3+9.)-1.); seam=pow(clamp(seam,0.,1.),9.); float hair=1.-abs(2.*fbm(w*6.+21.)-1.); hair=pow(clamp(hair,0.,1.),14.);
+      float crust=smoothstep(.37,.46,n+(fine-.5)*.1); float edge=smoothstep(.33,.4,n)*(1.-smoothstep(.44,.54,n)); float pulse=.8+.2*sin(uT*.7+n*20.);
+      vec3 molten=mix(vec3(.62,.07,.004),vec3(1.15,.3,.025),smoothstep(.42,.24,n+(fine-.5)*.12)); molten+=vec3(1.,.5,.1)*smoothstep(.28,.17,n)*.7;
+      vec3 rock=vec3(.028,.017,.014)*(.5+1.3*fine)+vec3(1.1,.2,.015)*(seam*.85+hair*.35)*pulse;
+      vec3 c=mix(molten*pulse,rock,crust)*uH+vec3(.5,.07,.0)*edge*.6; float d=length(vW-cameraPosition); float g=smoothstep(uFar*.2,uFar,d); c=mix(c,uF+c*.16,g*.85); gl_FragColor=vec4(c,1.);`, { uF: col(fogc), uFar: { value: far }, uH: { value: hot } }, { side: THREE.DoubleSide });
+  const fallMat = () => shader(`void main(){ float x=vU.x-.5; float wob=(fbm(vec2(vU.y*5.-uT*.5,3.))-.5)*.14; float u=(x+wob)*2.; float n=fbm(vec2(u*4.5,vU.y*7.+uT*.9)); float n2=fbm(vec2(u*11.,vU.y*3.+uT*1.5));
+      float body=smoothstep(1.,.55,abs(u)+(n-.5)*.7); vec3 c=mix(vec3(.42,.035,.004),vec3(1.7,.6,.09),smoothstep(.35,.75,n*.6+n2*.4)); c+=vec3(1.2,.7,.25)*smoothstep(.68,.85,n2); c*=.75+.5*smoothstep(.0,.2,1.-vU.y); gl_FragColor=vec4(c,body);`, {}, { transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const beamMat = c => shader(`uniform vec3 uC; void main(){ vec3 V=normalize(cameraPosition-vW); float f=pow(abs(dot(V,vNn)),2.2); float n=fbm(vec2(vW.x*.16+vW.z*.11,vW.y*.07-uT*.05)); gl_FragColor=vec4(uC*f*(.35+.9*n)*smoothstep(0.,.35,vU.y)*smoothstep(1.,.7,vU.y),1.);`, { uC: col(c) }, ADDB);
+
+  // ---------- the stone of each realm ----------
+  const R = RBLD.R = {
+    under: { G: RLM.RG.under, low: -9, cz: -62, isl: [[0, 0, 11], [0, -30, 17], [-27, -42, 8], [0, -75, 14], [31, -80, 8], [0, -110, 16], [-30, -126, 7]], links: [[0, 1], [1, 2], [1, 3], [3, 4], [3, 5], [5, 6]], H: 14,
+      isle: { wall: 'rock', top: 'dirt', wc: 0xa4bac8, tc: 0xa0c4d8, mossy: 0.12, moss: 0x3a5a50, s: 0.2, ts: 0.26, t0: 0.72, t1: 0.92, bump: 1.3 }, lt: { wall: 'stone', top: 'flags', wc: 0xb9cacd, tc: 0xaebfc4, mossy: 0.2, moss: 0x30483e, s: 0.4, ts: 0.36, t0: 0.6, t1: 0.75 }, dk: { wall: 'stone', top: 'stone', wc: 0x84949c, tc: 0x84949c, mossy: 0.2, moss: 0x2c4038, s: 0.36, ts: 0.36, t0: 0.7, t1: 0.9 }, cave: { wall: 'rock', top: 'rock', wc: 0x5c7080, tc: 0x5c7080, mossy: 0.2, moss: 0x24403c, s: 0.045, ts: 0.05, dark: 0.75, bump: 1.6 } },
+    deep: { G: RLM.DEEPG, low: -4, cz: -52, isl: RLM.ISL, brs: RLM.BRS, H: 10,
+      isle: { wall: 'rock', top: 'dirt', wc: 0x8e7a70, tc: 0x9a877a, mossy: 0, s: 0.22, ts: 0.24, t0: 0.72, t1: 0.92, bump: 1.4 }, lt: { wall: 'stone', top: 'flags', wc: 0x98887e, tc: 0xa29288, mossy: 0.25, moss: 0x1c1210, s: 0.4, ts: 0.36, t0: 0.6, t1: 0.75 }, dk: { wall: 'stone', top: 'stone', wc: 0x766860, tc: 0x766860, mossy: 0.3, moss: 0x140e0c, s: 0.36, ts: 0.36, t0: 0.7, t1: 0.9 }, cave: { wall: 'rock', top: 'rock', wc: 0x6a4436, tc: 0x6a4436, mossy: 0, s: 0.045, ts: 0.05, dark: 0.9, bump: 1.6 } },
+    citadel: { G: RLM.RG.citadel, low: -5, cz: -56, isl: [[0, 0, 10], [-28, -32, 15], [28, -32, 13], [36, -66, 8], [0, -102, 21]], links: [[0, 1, 2.2], [0, 2, 2.0], [2, 3, 1.6], [1, 4, 2.6], [3, 4, 1.8]], H: 12,
+      isle: { wall: 'rock', top: 'stone', wc: 0x766866, tc: 0x8c7c78, mossy: 0, s: 0.22, ts: 0.3, t0: 0.72, t1: 0.92, bump: 1.4 }, lt: { wall: 'stone', top: 'flags', wc: 0xa09090, tc: 0xa09090, mossy: 0.25, moss: 0x1a1012, s: 0.4, ts: 0.34, t0: 0.6, t1: 0.75 }, dk: { wall: 'stone', top: 'flags', wc: 0x6c6064, tc: 0x74686a, mossy: 0.2, moss: 0x120c0e, s: 0.36, ts: 0.34, t0: 0.7, t1: 0.9 }, cave: { wall: 'rock', top: 'rock', wc: 0x5a3832, tc: 0x5a3832, mossy: 0, s: 0.045, ts: 0.05, dark: 0.9, bump: 1.6 } },
+  };
+  for (const k in R) { const q = R[k]; for (const m of ['isle', 'lt', 'dk', 'cave']) q[m + 'M'] = DGK.tri(q[m]);
+    q.brs = q.brs || q.links.map(([i, j, w]) => { const a = q.isl[i], b = q.isl[j], dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz), ux = dx / L, uz = dz / L; return { x0: a[0] + ux * (a[2] - 2), z0: a[1] + uz * (a[2] - 2), x1: b[0] - ux * (b[2] - 2), z1: b[1] - uz * (b[2] - 2), ux, uz, w: w || 2 }; }); q.hide = []; }
+  const GRAVEM = DGK.tri({ wall: 'rock', top: 'rock', wc: 0xc8d2d0, tc: 0xc8d2d0, mossy: 0.5, moss: 0x34463a, s: 0.9, ts: 0.9 });
+  const FARM = new Set(['1a2026', '22282e', '1e1614', '1e1416', '1a1210']), strip = o => { for (const c of [...o.children]) if (c.userData.isOutline) o.remove(c); o.userData.noOutline = o.userData.noBake = true; };
+  const isT = (m, t) => m && m.map && t && (m.map === t || m.map.image === t.image), falls = fallMat();
+  // ---------- load time: new skins on the old masonry, one mesh for thousands of chain links ----------
+  for (const k in R) { const q = R[k], G = q.G, links = [], all = []; G.traverse(o => { if (o.isMesh && !o.userData.isOutline) all.push(o); });
+    for (const o of all) { const m = o.material; if (Array.isArray(m)) { if (o.geometry.type === 'CylinderGeometry' && o.parent === G) q.hide.push(o); continue; } if (!m || !m.color) continue; const hx = m.color.getHexString(), gp = o.geometry.parameters || {};
+      if (o.parent === G && o.geometry.type === 'TorusGeometry' && gp.radius === 0.06 && gp.tube === 0.018) { links.push(o); continue; }
+      if (FARM.has(hx) && o.parent === G) { q.hide.push(o); continue; }
+      if (isT(m, RLM.fallTex)) { o.material = falls; continue; }
+      if (o.geometry.type === 'PlaneGeometry' && gp.width > 400) { if (isT(m, RLM.TX.lava)) { if (m.transparent) o.visible = false; else o.material = RBLD.lava[k] = k === 'deep' ? lavaMat(0x2c0a06, 170) : lavaMat(0x2a0806, 160, 0.85); } else if (m.isMeshBasicMaterial && !m.map && o.position.y > 20) q.hide.push(o); continue; }
+      if (isT(m, RLM.TX.basalt)) { o.material = m.color.r + m.color.g + m.color.b > 0.9 ? q.ltM : q.dkM; strip(o); }
+      else if (hx === '221a1c' || hx === '1c1618') { if (o.geometry.type !== 'DodecahedronGeometry' && o.geometry.type !== 'CapsuleGeometry') { o.material = q.dkM; strip(o); } }
+      else if (hx === '9aa0a4') { o.material = GRAVEM; strip(o); } }
+    if (links.length) { const im = new THREE.InstancedMesh(new THREE.TorusGeometry(0.06, 0.02, 6, 10), new THREE.MeshStandardMaterial({ color: 0x2e2a2a, metalness: 0.75, roughness: 0.55 }), links.length); im.material.name = 'rz'; links.forEach((o, i) => { o.updateMatrix(); im.setMatrixAt(i, o.matrix); G.remove(o); }); im.frustumCulled = false; im.userData.noOutline = im.userData.noBake = true; im.raycast = () => {}; G.add(im); } }
+  Object.assign(AREAS.deep, { hemi: [0xffd8c4, 0xd0683c, 3.0], sun: [0xffdcc0, 3.2], bg: new THREE.Color(0x2e0c07), fog: new THREE.Fog(0x3a1009, 34, 185) }); Object.assign(AREAS.citadel, { hemi: [0xffcfc0, 0xb0502c, 3.1], sun: [0xffd2bc, 3.2], bg: new THREE.Color(0x280a08), fog: new THREE.Fog(0x340c09, 34, 180) });
+  { const cv = document.createElement('canvas'); cv.width = cv.height = 32; const g = cv.getContext('2d'), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 32, 32); const t = new THREE.CanvasTexture(cv); const dot = o => { if (o && o.isPoints && !o.material.map) { o.material.map = t; o.material.depthWrite = false; o.material.needsUpdate = true; } }; for (const k in R) R[k].G.traverse(dot); dot(RLM.ash); dot(RLM.embers); }
+  const BONET = DGK.tri({ wall: 'rock', top: 'rock', wc: 0xf2e6d0, tc: 0xf2e6d0, mossy: 0.4, moss: 0x3a2a1c, s: 0.34, ts: 0.34, bump: 0.8, stretch: 0.45 }); for (const k in R) R[k].G.traverse(o => { if (o.isMesh && o.material === RLM.IVORY) { o.material = BONET; strip(o); o.castShadow = true; } });
+  AREAS.under.hemi = [0xa8d0e8, 0x3a5a5a, 3.1];
+  RLM.UW.mist.forEach((m, i) => { m.material.color.set(0x7ab8b4); m.material.opacity = 0.3 - i * 0.08; });
+
+  // ---------- real bones: a long bone with knuckled ends, a skull with holes to look out of ----------
+  const bGeo = RBLD.femur = (() => { const prof = [[0, -1.0], [0.5, -1.0], [0.95, -0.96], [1.15, -0.88], [1.0, -0.8], [0.62, -0.68], [0.46, -0.4], [0.42, 0], [0.46, 0.4], [0.62, 0.68], [1.0, 0.8], [1.15, 0.88], [0.95, 0.96], [0.5, 1.0], [0, 1.0]].map(p => new THREE.Vector2(p[0], p[1])); const g = new THREE.LatheGeometry(prof, 12), P = g.attributes.position; for (let i = 0; i < P.count; i++) { const x = P.getX(i), y = P.getY(i), z = P.getZ(i), e = Math.max(0, Math.abs(y) - 0.65) / 0.35; P.setXYZ(i, x * (1 + e * 0.5) + y * y * 0.35, y - Math.sign(y) * e * 0.06 * Math.exp(-x * x * 4), z * (1 - e * 0.15)); } g.computeVertexNormals(); return g; })();
+  const sGeo = RBLD.skull = (() => { const g = new THREE.SphereGeometry(1, 40, 30), P = g.attributes.position, C = [], gs = (a, b, s) => Math.exp(-(a * a + b * b) / (s * s)); for (let i = 0; i < P.count; i++) { let x = P.getX(i), y = P.getY(i), z = P.getZ(i), d = 0, sh = 1; const f = z > 0 ? 1 : 0;
+      for (const s of [-1, 1]) { const e = gs(x - s * 0.36, y + 0.12, 0.19) * f; d += e * 0.42; sh -= e * 0.85; } { const e = gs(x * 1.5, y + 0.45, 0.13) * f; d += e * 0.3; sh -= e * 0.85; }
+      const jaw = Math.max(0, -y - 0.2); x *= 1 - jaw * 0.35; z *= 1 - d; if (z > 0 && y < -0.2) { z += jaw * 0.28; const tz = Math.max(0, 1 - Math.abs(y + 0.72) / 0.1); sh -= tz * 0.5 * (Math.sin(x * 34) > 0.3 ? 1 : 0.15) * (z > 0.4 ? 1 : 0); } if (y < -0.5 && z < 0.2) y = -0.5 - (-y - 0.5) * 0.3; if (z < 0) z *= 1.12; sh = Math.max(0.06, sh); P.setXYZ(i, x * 0.86, y, z * 1.05); C.push(sh, sh, sh); }
+    g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.computeVertexNormals(); return g; })();
+  const BONEM = RBLD.BONEM = new THREE.MeshStandardMaterial({ color: 0x7d6d4e, roughness: 0.8 }), SKULLM = RBLD.SKULLM = new THREE.MeshStandardMaterial({ color: 0x84745a, roughness: 0.75, vertexColors: true }); BONEM.name = SKULLM.name = 'rz';
+  const BC = new Set(['e6dcc0', 'b8ab8c', 'e8e0c8', 'd8ceb0', 'e0d8c0', 'ddd4bc']);
+  RBLD.rebone = G => { let n = 0; for (const o of [...G.children]) { if (!o.isMesh || !o.material || !o.material.color) continue; const p = o.geometry.parameters || {}, hx = o.material.color.getHexString();
+      if (o.geometry.type === 'CapsuleGeometry' && p.radius <= 0.045 && BC.has(hx)) { const L = (p.length ?? p.height) / 2 + p.radius; o.geometry = bGeo; o.material = BONEM; o.scale.set(0.034, L, 0.034); o.position.y -= 0.005; strip(o); o.castShadow = true; n++; }
+      else if (o.geometry.type === 'SphereGeometry' && BC.has(hx) && o.scale.x < 0.25 && o.scale.x > 0.07) { const s = o.scale.x; o.geometry = sGeo; o.material = SKULLM; o.scale.set(s, s * 1.12, s * 1.15); o.rotation.y = Z() * 6; strip(o); o.castShadow = true; n++; } } return n; };
+  for (const k in R) RBLD['n_' + k] = RBLD.rebone(R[k].G); RBLD.n_city = RBLD.rebone(CITY);
+  // the ossuary's shelves
+  R.under.G.traverse(o => { if (o.isMesh && o.parent && o.parent.isMesh && o.geometry.type === 'SphereGeometry' && o.material.color && BC.has(o.material.color.getHexString()) && Math.abs(o.scale.x - 0.17) < 0.001) { o.geometry = sGeo; o.material = SKULLM; o.position.y -= 0.02; o.rotation.set(0, (Z() - 0.5) * 0.7, 0); o.scale.set(0.2, 0.23, 0.23); } });
+
+  // ================= carving, the first time you arrive =================
+  const add = (G, geo, mat, sh = true) => { const m = DGK.netMesh(geo, mat, G); m.castShadow = sh; return m; };
+  const onBr = (q, x, z, pad) => q.brs.some(b => { const L = Math.hypot(b.x1 - b.x0, b.z1 - b.z0), t = clamp((x - b.x0) * b.ux + (z - b.z0) * b.uz, 0, L); return Math.hypot(x - b.x0 - b.ux * t, z - b.z0 - b.uz * t) < b.w + pad; });
+  const near = (q, x, z, pad) => q.isl.some(([a, b, r]) => Math.hypot(x - a, z - b) < r + pad) || onBr(q, x, z, pad);
+  const gridInto = (P, I, nu, nv, f, flip) => { const o = P.length / 3; for (let j = 0; j <= nv; j++) for (let i = 0; i < nu; i++) P.push(...f(i / nu, j / nv)); for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = o + j * nu + i, b = o + j * nu + (i + 1) % nu, c = a + nu, d = b + nu; if (flip) I.push(a, b, c, b, d, c); else I.push(a, c, b, b, c, d); } };
+  const toGeo = (P, I) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); g.computeBoundingSphere(); return g; };
+  const gridGeo = (nu, nv, f, flip) => { const P = [], I = []; gridInto(P, I, nu, nv, f, flip); return toGeo(P, I); };
+  const merged = () => { const P = [], I = []; return { grid: (nu, nv, f, flip) => gridInto(P, I, nu, nv, f, flip), geo: () => toGeo(P, I) }; };
+
+  function islands(q) { q.isl.forEach(([cx, cz, r], k) => { const NT = 16, NV = 46, H = q.H + 4, sd = k * 13.7;
+      const geo = gridGeo(Math.round(60 + r * 8), NV, (u, v) => { const a = u * TAU, c = Math.cos(a), s = Math.sin(a), j = Math.round(v * NV), rim = r + 0.95 + (f3(c * r * 0.22 + sd, s * r * 0.22, 3) - 0.5) * 2.2; let R0, y;
+        if (j <= NT) { R0 = rim * Math.pow(j / NT, 0.8); y = (onBr(q, cx + c * R0, cz + s * R0, 0.5) ? -0.09 : 0) - 0.025 * f3(cx + c * R0 * 0.9, sd, cz + s * R0 * 0.9) - (j > NT - 2 ? (j - NT + 2) * 0.05 : 0) + (R0 > r - 0.3 && j < NT && !onBr(q, cx + c * R0, cz + s * R0, 0.6) ? 0.25 * f3(c * r * 0.9, sd + 5, s * r * 0.9) : 0); }
+        else { const t = (j - NT) / (NV - NT); y = -0.1 - H * Math.pow(t, 1.25); const x0 = c * r, z0 = s * r, ridge = Math.abs(f3(x0 * 0.24 + sd, y * 0.07, z0 * 0.24, 4) - 0.5) * 2, strata = Math.sin(y * 2.1 + f3(x0 * 0.2, y * 0.3, z0 * 0.2) * 7) * 0.22, bite = f3(x0 * 0.55, y * 0.45, z0 * 0.55 + sd, 3) - 0.5; R0 = rim * (1 - 0.5 * Math.pow(t, 1.7)) + (0.62 - ridge) * 1.9 * Math.min(1, t * 8) + strata * Math.min(1, t * 6) + bite * 1.5 * Math.min(1, t * 6) + (t > 0.85 ? (t - 0.85) * r * 1.2 : 0); }
+        return [c * R0, y, s * R0]; }, true); const m = add(q.G, geo, q.isleM); m.position.set(cx, 0, cz); m.castShadow = false; }); }
+  function columns(q) { const g = new THREE.CylinderGeometry(0.56, 0.56, 1, 6).toNonIndexed(); g.translate(0, -0.5, 0); g.computeVertexNormals(); const L = [], st = 0.98, sz = st * 0.87; q.isl.forEach(([cx, cz, r]) => { for (let i = -Math.ceil((r + 4) / st); i <= (r + 4) / st; i++) for (let j = -Math.ceil((r + 4) / sz); j <= (r + 4) / sz; j++) { const x = (i + (j & 1) * 0.5) * st, z = j * sz, d = Math.hypot(x, z); if (d < r + 0.15 || d > r + 3.2) continue; const wx = cx + x, wz = cz + z, n = f3(wx * 0.35, 1, wz * 0.35), o = d - r; if (o > 1.4 + n * 2.6) continue; let top = o < 0.9 ? n * 0.9 - 0.3 + (Z() - 0.5) * 0.25 : -(o - 0.8) * (1 + n * 1.6) + (Z() - 0.5) * 0.7; if (onBr(q, wx, wz, 1.1) || (wz > 5 && Math.abs(wx) < 4.2)) top = Math.min(top, -0.8); L.push([wx, top, wz, top - q.low + 1.5]); } });
+    const im = new THREE.InstancedMesh(g, DGK.tri({ wall: 'rock', top: 'rock', wc: q.isle.wc, tc: q.isle.wc, mossy: 0, s: 0.4, ts: 0.4, bump: 1.2 }), L.length), M4 = new THREE.Matrix4(), qn = new THREE.Quaternion(), E = new THREE.Euler(); L.forEach(([x, y, z, h], i) => { M4.compose(V(x, y, z), qn.setFromEuler(E.set((Z() - 0.5) * 0.05, (Z() - 0.5) * 0.12, (Z() - 0.5) * 0.05)), V(0.95 + Z() * 0.1, Math.max(0.5, h), 0.95 + Z() * 0.1)); im.setMatrixAt(i, M4); }); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; im.userData.noOutline = im.userData.noBake = true; im.raycast = () => {}; q.G.add(im); }
+  function cavern(q, k) { const R0 = 132, top = 46, sd = k.length * 7;
+    add(q.G, gridGeo(150, 46, (u, v) => { const a = u * TAU, t = v * PI / 2, c = Math.cos(a), s = Math.sin(a); let rr = R0 * Math.pow(Math.max(0, Math.cos(t)), 0.5) + 0.01, y = q.low - 6 + (top - q.low + 6) * Math.pow(Math.sin(t), 0.85); const n = f3(c * 5 + sd, y * 0.045, s * 5, 4), rg = 1 - Math.abs(2 * f3(c * 9, y * 0.03 + sd, s * 9, 3) - 1); if (v < 0.8) rr -= ((n - 0.3) * 34 + rg * 9) * Math.min(1, (0.8 - v) * 4); y += (f3(c * rr * 0.06, sd, s * rr * 0.06, 3) - 0.5) * 16 * v; return [c * rr, v > 0.999 ? top : y, q.cz + s * rr]; }, true), q.caveM, false);
+    // stone icicles, pillars from floor to roof, and broken teeth standing in the deep
+    const M = merged(), spike = (x, y0, z, h, r, dir, sg = 11) => { const sx = Z() * 90; M.grid(sg, 16, (u, v) => { const a = u * TAU, n = f3(Math.cos(a) * 1.4 + sx, v * h * 0.22, Math.sin(a) * 1.4, 3), rad = r * (Math.pow(1 - v, 1.35) + 0.015) * (0.55 + n * 0.95), w = (f3(sx, v * 2, 0) - 0.5) * r * 1.2 * v; return [x + Math.cos(a) * rad + w, y0 + dir * v * h, z + Math.sin(a) * rad + w]; }, dir < 0); };
+    for (let i = 0; i < 95; i++) { const a = Z() * TAU, d = Math.sqrt(Z()) * 108, x = Math.cos(a) * d, z = q.cz + Math.sin(a) * d, h = 5 + Z() * Z() * 24; spike(x, top - 2, z, h, 0.9 + h * 0.1, -1); if (Z() < 0.6) spike(x + 2 + Z() * 2, top - 2, z + Z() * 3 - 1, h * 0.5, 0.7 + h * 0.05, -1, 8); }
+    for (let i = 0; i < 34; i++) { const a = Z() * TAU, d = 30 + Z() * 75, x = Math.cos(a) * d, z = q.cz + Math.sin(a) * d; if (near(q, x, z, 7)) continue; spike(x, q.low - 2, z, 5 + Z() * 15, 2 + Z() * 3, 1, 13); }
+    for (let i = 0, n = 0; i < 90 && n < 11; i++) { const a = Z() * TAU, d = 48 + Z() * 50, x = Math.cos(a) * d, z = q.cz + Math.sin(a) * d, r = 3 + Z() * 3.5; if (near(q, x, z, 12)) continue; n++; const sx = Z() * 50; M.grid(22, 30, (u, v) => { const an = u * TAU, t = v * 2 - 1, rg = Math.abs(f3(Math.cos(an) * 2 + sx, v * 2, Math.sin(an) * 2, 3) - 0.5) * 2, rad = r * (0.55 + 1.2 * t * t * t * t + 0.5 * t * t) * (1.25 - rg * 0.75) + Math.sin(v * 38 + an) * 0.15; return [x + Math.cos(an) * rad, q.low - 3 + v * (top + 4 - q.low), z + Math.sin(an) * rad]; }); }
+    const m = add(q.G, M.geo(), DGK.tri(Object.assign({}, q.cave, { s: 0.12, ts: 0.12 })), false); m.receiveShadow = false; }
+  // piers under the causeways, so they stand on something
+  function piers(q) { const M = merged(); for (const b of q.brs) { const L = Math.hypot(b.x1 - b.x0, b.z1 - b.z0), n = Math.max(1, Math.round((L - 4) / 9)); for (let i = 0; i < n; i++) { const t = 2 + (L - 4) * (i + 0.5) / n, x = b.x0 + b.ux * t, z = b.z0 + b.uz * t, sx = Z() * 40; M.grid(16, 18, (u, v) => { const a = u * TAU, y = -1.3 - v * (-1.3 - q.low + 2), rad = b.w * (v < 0.14 ? 1.25 - v * 3 : 0.83 + v * v * 0.55) * (0.85 + 0.3 * f3(Math.cos(a) + sx, y * 0.6, Math.sin(a))); return [x + Math.cos(a) * rad, y, z + Math.sin(a) * rad * 0.85]; }, true); } } add(q.G, M.geo(), q.dkM, false); }
+
+  // ---------- the hooded kings, cut from the rock before anyone was buried here ----------
+  const ell = (x, y, z, a, b, c) => (Math.hypot(x / a, y / b, z / c) - 1) * Math.min(a, b, c), cap = (x, y, z, a, b, r) => DGK.seg3(x, y, z, a, b)[0] - r;
+  const k2 = h => new THREE.Color(h).multiplyScalar(1.5).getHex();
+  let statG = null; const statueGeo = () => statG || (statG = DGK.nets((x, z) => { const a = Math.atan2(x, z), ax = Math.abs(x); return y => {
+      const fold = 0.13 * Math.sin(a * 12 + Math.sin(y * 0.7) * 1.2) * clamp(1.1 - y / 8, 0, 1), rad = 2.05 - 0.14 * y + 0.011 * y * y + 0.25 * Math.max(0, 0.6 - y) + fold; let d = Math.max((Math.hypot(x, z * 1.2) - rad) * 0.8, y - 8.2, -y - 0.2);
+      d = DGK.smin(d, ell(x, y - 8.0, z, 2.35, 1.15, 1.35), 0.7); d = DGK.smin(d, ell(x, y - 10.1, z - 0.12, 1.15, 1.75, 1.35), 0.55); d = DGK.smin(d, cap(x, y, z, [0, 11.2, -0.1], [0, 12.2, -0.75], 0.32), 0.7);
+      d = DGK.smax(d, -ell(x, y - 9.95, z - 1.35, 0.62, 1.05, 1.0), 0.18); d = DGK.smin(d, ell(x, y - 9.8, z - 0.5, 0.42, 0.62, 0.42), 0.12);
+      d = DGK.smin(d, Math.min(cap(ax, y, z, [2.0, 7.9, 0.1], [1.65, 5.9, 1.35], 0.62), cap(ax, y, z, [1.65, 5.9, 1.35], [0.3, 6.35, 1.95], 0.5)) + 0.05 * Math.sin(y * 9 + x * 4), 0.25);
+      const bx = (w, h, t, cy, cz) => Math.max(ax - w, Math.abs(y - cy) - h, Math.abs(z - cz) - t); d = Math.min(d, bx(0.34 - Math.max(0, 1.4 - y) * 0.2, 3.0, 0.14, 2.9, 2.25), bx(1.25, 0.2, 0.24, 5.95, 2.2), cap(x, y, z, [0, 5.9, 2.2], [0, 7.3, 2.1], 0.2), ell(x, y - 7.5, z - 2.1, 0.34, 0.34, 0.34));
+      d = DGK.smin(d, cap(ax, y, z, [0.28, 6.5, 2.0], [0.08, 6.7, 2.15], 0.3), 0.1); d = Math.min(d, Math.max(Math.max(ax, Math.abs(z - 0.3)) - 2.75 + Math.max(0, y + 0.7) * 0.4, y - 0.0, -y - 2.2));
+      return d + (f3(x * 1.1, y * 0.8, z * 1.1, 3) - 0.5) * 0.2; }; }, [-3.4, 3.4, -2.4, 13.2, -3.2, 3.6], 0.17));
+  function statue(q, x, y, z, ry, s, eye, horns) { const g = grp(q.G, [x, y, z]); g.rotation.y = ry; g.scale.setScalar(s); g.userData.noOutline = true; const M = q.statM || (q.statM = DGK.tri(Object.assign({}, q.dk, { wall: 'rock', s: 0.16, top: 'rock', ts: 0.16, t0: 0.5, t1: 0.9, wc: k2(q.dk.wc), tc: k2(q.dk.wc) }))); add(g, statueGeo(), M);
+    for (const e of [-1, 1]) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: eye })); b.position.set(e * 0.2, 9.98, 0.95); g.add(b); b.userData.noOutline = true; RBLD.eyes.push([RLM.glowS(g, eye, 1.3, [e * 0.2, 9.98, 1.05], 0.7), b, q]); }
+    if (horns) for (const e of [-1, 1]) add(g, RLM.hornGeo([[e * 0.7, 10.9, 0], [e * 1.7, 11.5, -0.2], [e * 2.4, 12.6, 0], [e * 2.3, 13.9, 0.5]], 0.4, 0.06, 18, 9), M);
+    const p = merged(), D = y - q.low + 3; p.grid(14, 16, (u, v) => { const a = u * TAU, rad = (2.6 + v * 1.2) * (0.8 + 0.45 * f3(Math.cos(a) + x, v * 4, Math.sin(a))); return [Math.cos(a) * rad, -1.6 - v * D / s, Math.sin(a) * rad]; }, true); add(g, p.geo(), M, false); return g; }
+  const crag = k => { const geo = new THREE.IcosahedronGeometry(1, 5), P = geo.attributes.position, v = V(0, 0, 0), pl = Array.from({ length: 14 }, () => [V(Z() - 0.5, Z() - 0.5, Z() - 0.5).normalize(), 0.5 + Z() * 0.35]); for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); let m = 1.1; for (const [n, d] of pl) { const t = v.dot(n); if (t > 0.01) m = Math.min(m, d / t); } m += (f3(v.x * 3 + k, v.y * 3, v.z * 3) - 0.5) * 0.12; P.setXYZ(i, v.x * m, v.y * m * (v.y < 0 ? 1.7 : 0.7), v.z * m); } geo.computeVertexNormals(); return geo; };
+  const GLASS = new THREE.MeshStandardMaterial({ color: 0x0c090b, roughness: 0.22, metalness: 0.25 }); GLASS.name = 'rz';
+  // a sunburst of black-glass blades behind a throne
+  function fan(q, x, y, z, n, len, r, mat, spread = 1.35) { for (let i = 0; i < n; i++) { const t = i / (n - 1) * 2 - 1, a = t * spread, L = len * (1 - Math.abs(t) * 0.35) * (i % 2 ? 0.78 : 1), dx = Math.sin(a), dy = Math.cos(a), m = add(q.G, RLM.hornGeo([[0, 0, 0], [dx * L * 0.35, dy * L * 0.35, -0.2], [dx * L * 0.7, dy * L * 0.7, -0.25], [dx * L, dy * L, 0.1]], r, 0.02, 14, 4), mat); m.position.set(x, y, z - (i % 2) * 0.25); const k = Object.keys(R).find(n => R[n] === q); (RBLD.fans[k] = RBLD.fans[k] || []).push(m); } }
+  // a paved ring under a throne-room
+  function paving(q, x, z, r) { const L = [], n = Math.round(r * 4.4); for (let i = 0; i < n; i++) { const a = i / n * TAU; L.push([x + Math.cos(a) * r, 0.0, z + Math.sin(a) * r, 0.62, 0.12 + Z() * 0.05, 1.38, -a, 0, 0]); } DGK.blocks(q.G, L, q.ltM); const m = add(q.G, new THREE.CircleGeometry(r, 72), q.ltM, false); m.rotation.x = -PI / 2; m.position.set(x, 0.012, z); }
+  const beam = (q, x, z, r, c, y = 44) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.35, r, y, 28, 1, true), beamMat(c)); m.position.set(x, y / 2, z); m.userData.noOutline = m.userData.noBake = true; m.raycast = () => {}; q.G.add(m); return m; };
+  let dayB = null; RBLD.day = () => dayB || (dayB = beam(R.citadel, 0, -108, 9, 0x000000));
+
+  const BUILD = {
+    under(q) { const G = q.G;
+      RLM.UW.river.visible = false; const riv = add(G, new THREE.PlaneGeometry(260, 34), shader(`void main(){ vec2 p=vW.xz*vec2(.11,.2); float bank=abs(vU.y-.5)*2.+(fbm(vW.xz*.12)-.5)*.5; vec2 w=vec2(fbm(p*1.2+vec2(-uT*.16,0.)),fbm(p*1.2+vec2(-uT*.12,4.))); float n=fbm(p*vec2(1.,2.6)+w*1.6+vec2(-uT*.3,0.)); float st=pow(1.-abs(2.*fbm(p*vec2(.8,5.)+w*2.2+vec2(-uT*.45,0.))-1.),6.); vec3 c=mix(vec3(.004,.03,.035),vec3(.03,.28,.27),smoothstep(.35,.8,n))+vec3(.2,.75,.62)*st*.3+vec3(.6,1.1,1.)*pow(n,7.)*2.; float a=smoothstep(1.,.62,bank); float d=length(vW-cameraPosition); c*=1.-smoothstep(60.,170.,d)*.8; gl_FragColor=vec4(c*a,a);`, {}, { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }), false); riv.rotation.x = -PI / 2; riv.position.set(0, -8.2, -53);
+      for (const s of [-1, 1]) { statue(q, s * 10.5, -2.5, -53, -s * 0.55, 1.05, 0x9affd8); statue(q, s * 15, -1, -130, s * -0.35, 1.5, 0x7affc0); } statue(q, 25, -3, -50, -1.2, 1.2, 0x9affd8); statue(q, -24, -3, -88, 1.1, 1.2, 0x9affd8);
+      for (const [x, z, r] of [[0, -112, 11], [-5, -30, 8], [27, -84, 5]]) RBLD.beams.push(beam(q, x, z, r, 0x16383a));
+      // dead trees that never saw the sun
+      const bark = DGK.tri({ wall: 'bark', top: 'bark', wc: 0x6a6a66, tc: 0x6a6a66, mossy: 0.1, s: 0.6 }); for (const [x, z, s] of [[-14.4, -35, 1.1], [14.6, -33, 0.9], [-9.6, 4.6, 0.8], [11.6, -68, 1], [-11.8, -80, 1.2], [-31.5, -38.5, 0.9]]) { const g = grp(G, [x, 0, z]); g.scale.setScalar(s); g.rotation.y = Z() * 6; g.userData.noOutline = true;
+        const br = (p, d, L, r, dep) => { const pts = [[p.x, p.y, p.z]], mids = []; let c = p.clone(); const dd = d.clone(); for (let i = 0; i < 4; i++) { dd.add(V((Z() - 0.5) * 0.7, (Z() - 0.35) * 0.35, (Z() - 0.5) * 0.7)).normalize(); c = c.clone().addScaledVector(dd, L / 4); pts.push([c.x, c.y, c.z]); mids.push([c, dd.clone()]); } add(g, RLM.hornGeo(pts, r, dep ? 0.12 : 0.35, 12, 8), bark); if (dep < 2) for (const [c2, d2] of mids.slice(dep ? 0 : 1)) if (Z() < 0.85) br(c2, d2.clone().add(V((Z() - 0.5) * 2, 0.2, (Z() - 0.5) * 2)).normalize(), L * 0.62, r * 0.5, dep + 1); }; br(V(0, -0.3, 0), V(0, 1, 0), 4.2, 0.36, 0); }
+      const st = []; q.isl.forEach(([cx, cz, r]) => { for (let i = 0; i < r * 1.6; i++) { const a = Z() * TAU, d = r + 0.2 + Z() * 0.7, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d; if (onBr(q, x, z, 0.7) || (z > 6 && Math.abs(x) < 4)) continue; st.push([x, 0.05, z, 0.3 + Z() * 0.7]); } }); { const G3 = [crag(2), crag(6), crag(11)]; G3.forEach((geo, v) => { const L = st.filter((_, i) => i % 3 === v), im = new THREE.InstancedMesh(geo, q.isleM, L.length), M4 = new THREE.Matrix4(), qn = new THREE.Quaternion(), E = new THREE.Euler(); L.forEach(([x, y, z, sz], i) => { M4.compose(V(x, y + sz * 0.1, z), qn.setFromEuler(E.set(Z() * 0.5, Z() * 6, Z() * 0.5)), V(sz, sz * 0.9, sz)); im.setMatrixAt(i, M4); }); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; im.userData.noOutline = im.userData.noBake = true; im.raycast = () => {}; G.add(im); }); }
+      paving(q, 0, -110, 12.4);
+      // Morrow's boat, with a hull
+      const bt = RLM.UW.boat; if (bt) { for (const o of [...bt.children]) if (o.isMesh) bt.remove(o); const W = new THREE.MeshStandardMaterial({ color: 0x2a211a, roughness: 0.85, side: THREE.DoubleSide }); W.name = 'rz'; const h = gridGeo(26, 10, (u, v) => { const a = u * TAU, ex = Math.pow(v, 0.55), c = Math.cos(a), s = Math.sin(a), sh = Math.pow(Math.abs(c), 3) * 0.75; return [Math.sign(s) * Math.pow(Math.abs(s), 1.15) * 0.85 * ex, -0.35 + v * v * 0.7 + sh * v, c * 2.7 * (0.55 + 0.45 * v)]; }); add(bt, h, W); for (const z of [-1.1, 0.2, 1.3]) DGK.box(bt, W, 1.4, 0.06, 0.28, 0, 0.18, z); } },
+    deep(q) { const G = q.G, bone = DGK.tri({ wall: 'stone', top: 'stone', wc: 0xb49a78, tc: 0xb49a78, mossy: 0.35, moss: 0x2a1c14, s: 0.3, ts: 0.3 });
+      // something died across the last causeway, and the causeway was built through it
+      for (let i = 0; i < 6; i++) { const z = -66 - i * 3.5, k = 1 - Math.abs(i - 2.4) * 0.07; for (const s of [-1, 1]) add(G, RLM.tusk([[s * 5.2 * k, -6, z + 1.2], [s * 7.0 * k, -1, z + 0.5], [s * 7.2 * k, 3.6, z], [s * 5.2 * k, 7.6 * k, z - 0.3], [s * 0.7, 9.6 * k, z - 0.5]], 0.62 * k, 0.5, 56, 20), BONET); }
+      const M = merged(); for (let i = -2; i < 15; i++) { const z = -60 - i * 1.75, y = i < 0 ? 9.2 - (i * i) * 0.6 : i > 12 ? 9 - (i - 12) * 2.2 : 9.5 - Math.abs(i - 5) * 0.14, s = 0.95 - Math.abs(i - 5) * 0.035, sx = i * 3.3; M.grid(14, 10, (u, v) => { const a = u * TAU, t = v * 2 - 1, rad = s * (0.72 + 0.3 * t * t) * (v === 0 || v === 1 ? 0.3 : 1) * (0.9 + 0.25 * f3(Math.cos(a) + sx, v * 3, Math.sin(a))), up = Math.max(0, Math.sin(a)); return [Math.cos(a) * rad * (1 + 0.5 * Math.exp(-Math.pow(Math.sin(a) * 4, 2)) * (1 - t * t)), y + Math.sin(a) * rad + Math.pow(up, 8) * 1.1 * (1 - t * t), z - t * 0.82]; }); } add(G, M.geo(), bone);
+      // rock the heat has let go of
+      const gs = [crag(1), crag(4), crag(8)]; for (const [x, y, z, s] of [[-12, 4, -14, 1.6], [13, 6, -16, 2.2], [-40, 7, -40, 3.4], [42, 6, -46, 3], [-18, 8, -78, 2.4], [20, 5, -78, 2], [-46, 9, -86, 4.2], [44, 11, -92, 4.6], [-2, 13, -36, 2.6], [28, 12, -110, 3], [-28, 10, -112, 3.2]]) { const m = add(G, gs[Math.floor(Z() * 3)], q.isleM); m.position.set(x, y, z); m.scale.setScalar(s); m.rotation.y = Z() * 6; RBLD.bob.push({ m, y, p: Z() * 6, r: (Z() - 0.5) * 0.06 }); }
+      fan(q, 0, 4.4, -110.4, 13, 6.4, 0.34, GLASS); RLM.glowS(G, 0xff4a10, 13, [0, 6, -111.8], 0.55); paving(q, 0, -98, 13); columns(q);
+      for (let i = 0; i < 12; i++) { const a = Z() * 6, d = Z() * 2.5, b = new THREE.Mesh(bGeo, BONEM); b.position.set(36 + Math.cos(a) * d, 0.04, -66 + Math.sin(a) * d); b.rotation.set(PI / 2, 0, Z() * 6); b.scale.set(0.05, 0.34, 0.05); G.add(b); } },
+    citadel(q) { const G = q.G, T = merged(), win = [], tower = (x, z, r, h, sides = 8) => { const y0 = q.low - 2, ns = sides * 3; T.grid(ns, 26, (u, v) => { const a = u * TAU, y = y0 + v * (h - y0); let rad = r * (1.18 - 0.22 * v); if (v > 0.86) rad = v > 0.97 ? 0.01 + r * (1 - v) * 3 : v > 0.9 ? r * 1.18 * (Math.floor(u * ns) % 2 && v > 0.94 ? 0.9 : 1) : r * (0.98 + (v - 0.86) * 5); return [x + Math.cos(a) * rad, y, z + Math.sin(a) * rad]; });
+        T.grid(sides, 6, (u, v) => { const a = u * TAU, rad = r * 0.85 * Math.pow(1 - v, 1.25) + 0.01; return [x + Math.cos(a) * rad, h * 0.96 + v * r * 3.4, z + Math.sin(a) * rad]; });
+        for (let y = 3; y < h * 0.84; y += 2.6) for (let i = 0; i < 12; i++) if (Z() < 0.26) { const a = i / 12 * TAU; if (Math.sin(a) < -0.1) continue; win.push([x + Math.cos(a) * r * 1.2, y, z + Math.sin(a) * r * 1.2, PI / 2 - a]); } };
+      for (const [x, z, r, h] of [[-13, -133, 3.4, 25], [13, -133, 3.4, 25], [-25, -138, 4.2, 20], [25, -138, 4.2, 20], [0, -146, 6.5, 31], [-9, -142, 3, 28], [9, -142, 3, 28], [-40, -134, 4.6, 17], [40, -134, 4.6, 17], [-56, -124, 5, 14], [56, -124, 5, 14], [-18, -148, 4.4, 30], [18, -148, 4.4, 30], [-34, -146, 4.6, 25], [34, -146, 4.6, 25]]) tower(x, z, r, h);
+      const wall = (ax, az, bx, bz, h) => { const L = Math.hypot(bx - ax, bz - az), n = Math.round(L / 1.6), ry = Math.atan2(bx - ax, bz - az), B = []; for (let i = 0; i < n; i++) B.push([ax + (bx - ax) * (i + 0.5) / n, (h + q.low) / 2 + (i % 2) * 0.55, az + (bz - az) * (i + 0.5) / n, 2.4, h - q.low + (i % 2) * 1.1, L / n + 0.1, ry]); DGK.blocks(G, B, q.dkM); for (let i = 0; i < n; i += 2) if (Z() < 0.4) win.push([ax + (bx - ax) * i / n, 2 + Z() * (h - 4), az + (bz - az) * i / n + 1.4, 0]); };
+      wall(-56, -124, -25, -138, 10); wall(56, -124, 25, -138, 10); wall(-25, -138, 25, -138, 15); wall(-13, -134, 13, -134, 12);
+      add(G, T.geo(), DGK.tri({ wall: 'stone', top: 'stone', wc: 0x5e4e50, tc: 0x5e4e50, mossy: 0.3, moss: 0x140c0e, s: 0.3, ts: 0.3 }), false);
+      const im = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.5, 1.15), new THREE.MeshBasicMaterial({ color: 0xff8a34, side: THREE.DoubleSide }), win.length), M4 = new THREE.Matrix4(), qn = new THREE.Quaternion(); win.forEach(([x, y, z, ry], i) => { M4.compose(V(x, y, z), qn.setFromAxisAngle(V(0, 1, 0), ry), V(1, 1, 1)); im.setMatrixAt(i, M4); }); im.frustumCulled = false; im.userData.noOutline = im.userData.noBake = true; im.raycast = () => {}; G.add(im); RBLD.win = im;
+      for (const s of [-1, 1]) { statue(q, s * 20.5, -2, -123, -s * 0.5, 1.35, 0xff3a14, true); statue(q, s * 9, -3, -19, -s * 0.5, 0.95, 0xff3a14, true); }
+      fan(q, 0, 6.4, -115.6, 15, 8.4, 0.42, GLASS, 1.45); RLM.glowS(G, 0xff2a10, 16, [0, 8, -117.2], 0.5); paving(q, 0, -102, 15.5); columns(q); },
+  };
+  RBLD.build = k => { const q = R[k]; if (!q || RBLD.built[k]) return; RBLD.built[k] = true; const t = performance.now(); for (const o of q.hide) o.visible = false;
+    for (const fn of [() => islands(q), () => cavern(q, k), () => piers(q), () => BUILD[k](q)]) try { fn(); } catch (e) { console.error('realm rebuild', k, e); (RBLD.err = RBLD.err || []).push(k + ': ' + e.message); }
+    RBLD.ms = Math.round(performance.now() - t); };
+  { const _s = setArea; setArea = function (name, spawn) { if (R[name]) RBLD.build(name); return _s(name, spawn); }; }
+  { const _w = worldTick; worldTick = function (dt) { _w(dt); uT.value = (uT.value + dt) % 3600; if (!R[AREA.name]) return; for (const b of RBLD.bob) { b.m.position.y = b.y - (b.drop || 0) * (b.y + 3.2) + (1 - (b.drop || 0)) * Math.sin(uT.value * 0.4 + b.p) * 0.5; b.m.rotation.y += b.r * dt; } const e = 0.55 + Math.sin(uT.value * 1.1) * 0.2; for (const [s, b, q] of RBLD.eyes) if (q === R[AREA.name]) { const c = 1 - (RBLD.calm[AREA.name] || 0); if (s && s.material) s.material.opacity = e * c; b.visible = c > 0.4; } }; }
+}
+// ================= ST. ORRIN'S, BURNED: sooted walls, the ribs of the fallen roof, ash, and smoke that never quite stopped =================
+{
+  const CX = RLM.CX, CZ = RLM.CZ, PI = Math.PI, rr = mulberry32(616), Z = () => rr(), uT = { value: 0 }, gy = (x, z) => WH(x, z), Y0 = gy(CX, CZ);
+  // ---------- fire-stained stone: black above the windows and up the walls, with a few seams still alight ----------
+  const base = DGK.tri({ wall: 'stone', top: 'stone', wc: 0x8e8478, tc: 0x5a524a, mossy: 0, s: 0.42, ts: 0.42, t0: 0.6, t1: 0.8, dark: 0.5001 }), f0 = base.onBeforeCompile;
+  base.onBeforeCompile = sh => { f0(sh); sh.uniforms.uTb = uT; sh.uniforms.uY0 = { value: Y0 };
+    sh.fragmentShader = 'uniform float uTb, uY0; float gSoot, gEmb;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      { float hh = vGP.y - uY0; vec4 sA = texture2D(tNz, vec2((vGP.x + vGP.z) * .11, vGP.y * .03)), sB = texture2D(tNz, vec2((vGP.x - vGP.z) * .31, vGP.y * .16)); gSoot = smoothstep(.34, .72, sA.r * .62 + sB.g * .38 + hh * .055 - .06);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.011, .0095, .0085) * (.6 + sB.b), gSoot * .93); gEmb = pow(1. - abs(2. * sB.r - 1.), 18.) * smoothstep(.66, .8, sA.b) * smoothstep(3.2, .4, hh) * .6; }`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n totalEmissiveRadiance += vec3(1.5, .26, .02) * gEmb * (.6 + .4 * sin(uTb * 1.7 + vGP.x * 2. + vGP.y * 3.));`); };
+  base.customProgramCacheKey = () => 'charred'; const CHAR = base;
+  const COAL = new THREE.MeshStandardMaterial({ color: 0x14100e, roughness: 0.92, map: RZ.sets.planks.map, normalMap: RZ.sets.planks.nrm }), dress = (m, mat) => { m.material = mat; for (const c of [...m.children]) if (c.userData.isOutline) m.remove(c); Object.assign(m.userData, { noOutline: true, noBake: true }); }; COAL.name = 'rz';
+  for (const m of RLM.chapel || []) if (m) dress(m, CHAR);
+  if (RLM.chapelGraves) dress(RLM.chapelGraves, DGK.tri({ wall: 'rock', top: 'rock', wc: 0x8c887e, tc: 0x7c786e, mossy: 0.4, s: 0.8, ts: 0.8 }));
+  if (RLM.chapelWood) dress(RLM.chapelWood, COAL); if (RLM.chapelFloor) { RLM.chapelFloor.material = new THREE.MeshStandardMaterial({ map: RZ.sets.flags.map, normalMap: RZ.sets.flags.nrm, color: 0x4a423c, roughness: 1, polygonOffset: true, polygonOffsetFactor: -1 }); RLM.chapelFloor.material.name = 'rz'; }
+  for (const g of CITY.children) if (g.isGroup && Math.abs(g.position.x - CX + 3) < 6.5 && Math.abs(g.position.z - CZ) < 3.5) g.traverse(o => { if (o.isMesh && o.material === M.woodDark) dress(o, COAL); });
+  const bx = (w, h, d, x, y, z, rx, ry, rz, mat = COAL) => { const geo = new THREE.BoxGeometry(w, h, d, Math.max(2, Math.round(w * 3)), 2, 2), P = geo.attributes.position; for (let i = 0; i < P.count; i++) { const n = DGK.f3(P.getX(i) * 2.5 + x * 3, P.getY(i) * 5, P.getZ(i) * 5 + z * 3) - 0.5, e = 1 - 0.75 * Math.pow(Math.abs(P.getX(i)) / (w / 2), 9) * ((x * 7 + z * 3) % 1 > 0.5 ? 1 : 0.4); P.setXYZ(i, P.getX(i), (P.getY(i) + n * 0.16) * e, (P.getZ(i) + n * 0.12) * e); } geo.computeVertexNormals(); const m = DGK.put(CITY, geo, mat, x, y, z, rx, ry, rz); m.rotation.order = 'YXZ'; m.rotation.set(rx || 0, ry || 0, rz || 0); m.castShadow = true; return m; };
+  // ---------- what is left of the roof ----------
+  const top = Y0 + 5.0, ridge = top + 3.6, rl = Math.hypot(5, 3.6), ang = Math.atan2(3.6, 5);
+  for (const [dx, l, r] of [[-9.2, 1, 1], [-6.4, 0.55, 1], [-3.6, 1, 0.38], [2.2, 0.3, 0.85], [5.4, 1, 1], [8.2, 0.7, 0.4]]) { const x = CX + dx; for (const [s, k] of [[-1, l], [1, r]]) if (k > 0) { const L = rl * k; bx(L, 0.3, 0.26, x, top + Math.sin(ang) * L / 2 - 0.1, CZ + s * (5 - Math.cos(ang) * L / 2), 0, s * PI / 2, ang + (k < 1 ? -0.06 : 0)); } if (l === 1 && r === 1) bx(6.4, 0.24, 0.2, x, top + 1.3, CZ, 0, PI / 2, 0.02); }
+  bx(3.6, 0.26, 0.24, CX - 8, ridge, CZ, 0, 0, 0.03); bx(3.4, 0.26, 0.24, CX + 6.6, ridge - 0.05, CZ, 0, 0, -0.05); for (const [dx, s] of [[-8, 1], [-5.6, 1], [6.6, -1], [-8, -1]]) bx(3, 0.16, 0.16, CX + dx, top + 1.8, CZ + s * 2.6, 0, 0, 0.05);
+  // beams that came down, leaning where they fell
+  for (const [x, z, y, ry, rz, l] of [[-6, -3.4, 1.8, 0.5, 0.62, 6.2], [3.4, 3.2, 1.6, -2.3, 0.55, 5.6], [-1.5, 4.0, 2.0, 1.7, 0.7, 5.2], [7.4, -2.6, 0.5, 0.4, 0.12, 4.4], [-9.6, 2.6, 1.3, 2.6, 0.42, 4.8]]) bx(l, 0.3, 0.28, CX + x, gy(CX + x, CZ + z) + y, CZ + z, 0, ry, rz);
+  // ---------- rubble under the gaps, ash everywhere ----------
+  { const st = [], RB = DGK.tri({ wall: 'rock', top: 'rock', wc: 0x3a342f, tc: 0x3a342f, mossy: 0, s: 0.5, ts: 0.5 }), geos = [1, 2, 3].map(k => { const geo = new THREE.IcosahedronGeometry(1, 2), P = geo.attributes.position, v = new V3(), pl = Array.from({ length: 10 }, () => [new V3(Z() - 0.5, Z() - 0.5, Z() - 0.5).normalize(), 0.55 + Z() * 0.3]); for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); let m = 1.1; for (const [n, d] of pl) { const t = v.dot(n); if (t > 0.01) m = Math.min(m, d / t); } P.setXYZ(i, v.x * m, v.y * m * 0.8, v.z * m); } geo.computeVertexNormals(); return geo; });
+    const heap = (cx, cz, n, r, s) => { for (let i = 0; i < n; i++) { const a = Z() * 6.3, d = Math.sqrt(Z()) * r; st.push([cx + Math.cos(a) * d, cz + Math.sin(a) * d * 0.6, s * (0.4 + Z() * 0.8) * (1.2 - d / r * 0.6)]); } };
+    heap(CX + 3, CZ + 6.2, 34, 3.2, 0.34); heap(CX - 8, CZ - 6.2, 30, 3, 0.32); heap(CX - 11, CZ + 5.6, 18, 2, 0.34); heap(CX + 12.6, CZ - 1.6, 16, 1.8, 0.3); heap(CX - 2, CZ + 4.1, 14, 2.4, 0.18); heap(CX + 7, CZ - 3.9, 12, 2, 0.18); heap(CX - 14, CZ + 8.6, 20, 2.4, 0.34);
+    geos.forEach((g, v) => { const L = st.filter((_, i) => i % 3 === v), im = new THREE.InstancedMesh(g, RB, L.length), M4 = new THREE.Matrix4(), q = new THREE.Quaternion(), E = new THREE.Euler(); L.forEach(([x, z, s], i) => { M4.compose(new V3(x, gy(x, z) + s * 0.15, z), q.setFromEuler(E.set(Z() * 3, Z() * 6, Z() * 3)), new V3(s, s, s)); im.setMatrixAt(i, M4); }); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; im.userData.noOutline = im.userData.noBake = true; im.raycast = () => {}; CITY.add(im); }); }
+  try { DGK.apron(CX - 0.5, CZ, 19, 13, 0, { set: 'dirt', c: 0x2c2622 }); DGK.noGrass(CX - 0.5, CZ, 10); } catch (e) { console.error('chapel', e); }
+  // ---------- smoke ----------
+  const smoke = new THREE.ShaderMaterial({ uniforms: { uT }, transparent: true, depthWrite: false, side: THREE.DoubleSide, vertexShader: `uniform float uT; varying vec2 vU; void main(){ vU=uv; vec3 c=(modelMatrix*vec4(0.,0.,0.,1.)).xyz; vec3 rt=normalize(vec3(viewMatrix[0][0],0.,viewMatrix[2][0])); float h=uv.y*13.; vec3 w=c+rt*(uv.x-.5)*(1.2+uv.y*6.)+vec3(h*.28+sin(uT*.3+c.x+h*.3)*.5*uv.y,h,h*.1); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }`,
+    fragmentShader: `uniform float uT; varying vec2 vU; float h1(vec2 p){p=fract(p*vec2(127.31,311.73));p+=dot(p,p+34.23);return fract(p.x*p.y);} float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);} float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vn(p);p=mat2(1.6,1.2,-1.2,1.6)*p+7.3;a*=.5;}return s;}
+      void main(){ float x=abs(vU.x-.5)*2.; vec2 q=vec2(vU.x*2.,vU.y*3.-uT*.16); float n=fbm(q+fbm(q*1.4+uT*.04)*.9); float a=smoothstep(1.,.1,x)*smoothstep(0.,.12,vU.y)*smoothstep(1.,.35,vU.y)*smoothstep(.22,.62,n)*.8; gl_FragColor=vec4(mix(vec3(.07,.065,.06),vec3(.3,.29,.28),vU.y),a); #include <tonemapping_fragment>
+ #include <colorspace_fragment>
+ }`.replace('; #include', ';\n#include') });
+  for (const [x, z] of [[-7, -3], [3.5, 3.6], [8, -1], [-12.5, 6.4]]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 4, 10), smoke); m.position.set(CX + x, gy(CX + x, CZ + z) + 0.6, CZ + z); m.frustumCulled = false; m.renderOrder = 3; Object.assign(m.userData, { noOutline: true, noBake: true, noGhost: true }); m.raycast = () => {}; CITY.add(m); m.onBeforeRender = () => {}; (window.CHBURN = window.CHBURN || []).push(m); }
+  let burned = false;
+  { const _w = worldTick; worldTick = function (dt) { _w(dt); if (!AREA || AREA.name !== 'city') return; const near = Math.hypot(PL.pos.x - CX, PL.pos.z - CZ) < 170; for (const m of CHBURN) m.visible = near; if (near && !burned) { burned = true; const p = new V3(), C2 = new Map(); CITY.traverse(o => { if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || Array.isArray(o.material) || !o.material.color || o.material.userData.dgk || o.material === COAL) return; for (let q = o; q; q = q.parent) if (q.userData.person) return; o.getWorldPosition(p); if (Math.abs(p.x - CX + 3.4) > 6.2 || Math.abs(p.z - CZ) > 4.2 || !(o.material.map || o.material.userData.woody)) return; const c = o.material.color, big = o.geometry.type === 'PlaneGeometry' || o.material.transparent; if (big || o === RLM.chapelFloor) return; let m = C2.get(o.material); if (!m) { m = o.material.clone(); m.color.multiplyScalar(0.2); C2.set(o.material, m); } o.material = m; }); window.CHPEWS = C2.size; } if (near) uT.value = (uT.value + dt) % 3600; }; }
 }
 
 // ================= INVENTORY =================
@@ -13366,8 +13569,8 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   const SAVE_KEY = 'brackenhold-save-v1';
   const _I = new THREE.Quaternion(), _v1 = new V3(), _v2 = new V3(), _v3 = new V3(), UP = new V3(0, 1, 0), ZAX = new V3(0, 0, 1);
   const gyA = (x, z) => AREA && AREA.name === 'city' ? WH(x, z) + roadLift(x, z) : 0;
-  const inField = () => AREA && (AREA.name === 'city' || AREA.name === 'cave');
-  const aimField = () => inField() || (AREA && /^(deep|under|citadel|mine|crypt|root)$/.test(AREA.name));   // anywhere there is something to shoot at
+  const inField = () => !!AREA && /^(city|cave|deep|under|citadel|mine|crypt|root)$/.test(AREA.name);
+  const openAir = () => !!AREA && (AREA.name === 'city' || AREA.name === 'cave'), aimField = inField;   // anywhere there is something to shoot at
   const foesHere = () => (ENEMIES[AREA && AREA.name] || []).filter(e => !e.dead && e.hp > 0 && e.g && e.g.visible !== false);
   const plFwd = () => new V3(Math.sin(PL.yaw), 0, Math.cos(PL.yaw));
   const angDiff = (a, b) => { const d = a - b; return Math.atan2(Math.sin(d), Math.cos(d)); };
@@ -14118,7 +14321,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     if (CS.menu) { menuCamera(dt); return; }
     _pc();
     const ranged = (CS.cls === 'ranger' && STATE.shield === 'bow') || CS.cls === 'mage' || CS.cls === 'necro';
-    CAMX.sh = lerp(CAMX.sh, ranged && MOUSE.engaged && inField() ? 1 : 0, damp(4, dt)); CAMX.zoom = lerp(CAMX.zoom, CS.draw ? 1 : 0, damp(5, dt));
+    CAMX.sh = lerp(CAMX.sh, ranged && MOUSE.engaged && openAir() ? 1 : 0, damp(4, dt)); CAMX.zoom = lerp(CAMX.zoom, CS.draw ? 1 : 0, damp(5, dt));
     if (CAMX.sh > 0.01 || CAMX.zoom > 0.01) { const f = _v1; camera.getWorldDirection(f); camera.position.addScaledVector(f, 0.9 * CAMX.zoom); camera.position.y += 0.08 * CAMX.sh;
       const gy = gyA(camera.position.x, camera.position.z) + 0.4; if (camera.position.y < gy) camera.position.y = gy; }
   };
@@ -14257,7 +14460,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     if (o.hp) m.hp = Math.min(m.maxHp, o.hp);
     return m;
   }
-  function joinAllies(m) { if (AREA.name === 'city' && !ALLIES.includes(m)) ALLIES.push(m); }
+  function joinAllies(m) { if (AREA.name !== 'cave' && !ALLIES.includes(m)) ALLIES.push(m); }
   function leaveAllies(m) { const i = ALLIES.indexOf(m); if (i >= 0) ALLIES.splice(i, 1); }
   function riseFX(m) {
     const { x, z } = m.rise, big = m.t === 'colossus', y = gyA(x, z), rc = m.T.riseC || 0x5aff4a;
@@ -14492,7 +14695,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
       if (!field) { m.g.visible = false; leaveAllies(m); continue; }
       m.g.visible = true; if (m.rise) { m.rise = null; m.g.rotation.x = m.g.rotation.z = 0; } }
     if (!field) return; NEC.cmd = null; formation();
-    for (const m of alive()) { if (m.g.parent !== AREA.group && AREA.group) AREA.group.add(m.g); const s = m.slot || PL.pos; placeAt(m, s.x, s.z); m.g.rotation.y = PL.yaw; if (AREA.name === 'city') joinAllies(m); else leaveAllies(m); }
+    for (const m of alive()) { if (m.g.parent !== AREA.group && AREA.group) AREA.group.add(m.g); const s = m.slot || PL.pos; placeAt(m, s.x, s.z); m.g.rotation.y = PL.yaw; if (AREA.name !== 'cave') joinAllies(m); else leaveAllies(m); }
   }
   // the dead give up their souls: a green wisp flies to the necromancer
   function tickSouls() {
@@ -16069,7 +16272,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     if (prev && flying && FM.alt > 3.2) { PL.pos.copy(prev).addScaledVector(PL.vel, dt * mul); const B = AREA.bounds; if (B) { PL.pos.x = clamp(PL.pos.x, B[0], B[1]); PL.pos.z = clamp(PL.pos.z, B[2], B[3]); } }
     else if (mul !== 1 && !(FM.atk && FM.atk.A.upd)) { PL.pos.addScaledVector(PL.vel, dt * (mul - 1)); collidePlayer(); if (AREA && AREA.constrain) AREA.constrain(PL.pos); }
     // flight: Space climbs, letting go glides down
-    if (F.fly && !(FM.atk && FM.atk.lockAlt)) { const up = FM.up && CS.res > 0.5, want = up ? F.fly.climb : PL.speed > 0.6 ? -F.fly.glide : -F.fly.sink; FM.vy = lerp(FM.vy, want, damp(FM.vy > want ? 2.5 : 4, dt)); FM.alt = clamp(FM.alt + FM.vy * dt, 0, F.fly.ceil); if (FM.alt <= 0 && FM.vy < 0) FM.vy = 0; if (FM.alt >= F.fly.ceil) FM.vy = Math.min(0, FM.vy); if (up) CS.res = Math.max(0, CS.res - 1.5 * dt); }
+    if (F.fly && !(FM.atk && FM.atk.lockAlt)) { const up = FM.up && CS.res > 0.5, want = up ? F.fly.climb : PL.speed > 0.6 ? -F.fly.glide : -F.fly.sink; FM.vy = lerp(FM.vy, want, damp(FM.vy > want ? 2.5 : 4, dt)); const roof = AREA.name === 'city' ? F.fly.ceil : Math.min(F.fly.ceil, 1.8); FM.alt = clamp(FM.alt + FM.vy * dt, 0, roof); if (FM.alt <= 0 && FM.vy < 0) FM.vy = 0; if (FM.alt >= roof) FM.vy = Math.min(0, FM.vy); if (up) CS.res = Math.max(0, CS.res - 1.5 * dt); }
     else if (!F.fly) FM.alt = 0;
     // the attack timeline
     for (const k in FM.cd) if (FM.cd[k] > 0) FM.cd[k] = Math.max(0, FM.cd[k] - dt);
@@ -28429,14 +28632,30 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     deep:   { root: 47, scale: [0, 1, 3, 5, 6, 8, 10], prog: [0, 0, 1, 0], bpm: 54,  pad: 0.75, pluck: 0.2, flute: 0.15, drum: 0.15, arp: [0, 4, 0, 1] },
     battle: { root: 52, scale: [0, 1, 3, 5, 7, 8, 10], prog: [0, 1, 0, 6], bpm: 126, pad: 0.45, pluck: 0.8, flute: 0, drum: 0.9, arp: [0, 0, 4, 2] },
     boss:   { root: 48, scale: [0, 2, 3, 5, 7, 8, 11], prog: [0, 5, 4, 4], bpm: 138, pad: 0.6, pluck: 0.9, flute: 0, drum: 1,   arp: [0, 2, 4, 6] },
+    // each place has its own tune (th: scale steps, one per eighth, '.' holds, '-' rests; two bars) and its own lead voice
+    tavern: { root: 67, scale: [0, 2, 4, 5, 7, 9, 10], prog: [0, 3, 6, 0], bpm: 104, pad: 0.25, pluck: 0.9, flute: 0.6, drum: 0.2, arp: [0, 4, 2, 4], lead: 'fiddle', th: '0 2 4 . 4 5 4 2 3 . 1 . 0 . - -', beat: 'jig' },
+    war:    { root: 50, scale: [0, 2, 3, 5, 7, 8, 10], prog: [0, 5, 3, 4], bpm: 66, pad: 0.7, pluck: 0.25, flute: 0.4, drum: 0.45, arp: [0, 4, 2, 4], lead: 'horn', th: '0 . . 4 . . 3 . 2 . . 1 . . - -', beat: 'march' },
+    cave:   { root: 45, scale: [0, 2, 3, 5, 7, 8, 10], prog: [0, 0, 5, 0], bpm: 50, pad: 0.7, pluck: 0.25, flute: 0.12, drum: 0.1, arp: [0, 4, 7, 4], lead: 'bell', th: '7 . . . 4 . . . - - 5 . . . - -', beat: 'heart' },
+    mine:   { root: 43, scale: [0, 2, 3, 5, 7, 9, 10], prog: [0, 0, 6, 5], bpm: 64, pad: 0.6, pluck: 0.35, flute: 0.3, drum: 0.35, arp: [0, 0, 4, 2], lead: 'bell', th: '0 - 4 - 2 - 0 - 3 - 2 - 1 - - -', beat: 'pick' },
+    crypt:  { root: 48, scale: [0, 2, 3, 5, 7, 8, 11], prog: [0, 3, 4, 0], bpm: 52, pad: 0.35, pluck: 0.12, flute: 0.5, drum: 0.1, arp: [0, 2, 4, 2], lead: 'choir', th: '4 . . . 5 . 4 . 3 . . . 2 . . .', organ: 0.55, beat: 'heart' },
+    root:   { root: 52, scale: [0, 2, 4, 6, 7, 9, 10], prog: [0, 1, 0, 6], bpm: 58, pad: 0.5, pluck: 0.45, flute: 0.5, drum: 0.2, arp: [0, 4, 1, 4], lead: 'flute', th: '4 . 6 . 7 . 6 . 4 . 3 . 4 . - -', beat: 'heart' },
+    gloam:  { root: 45, scale: [0, 2, 3, 5, 7, 8, 11], prog: [0, 5, 3, 4], bpm: 54, pad: 0.5, pluck: 0.2, flute: 0.6, drum: 0.2, arp: [0, 4, 2, 7], lead: 'choir', th: '0 . 2 . 4 . . . 3 . 2 . 1 . . .', organ: 0.3, beat: 'heart' },
+    burning:{ root: 41, scale: [0, 1, 4, 5, 7, 8, 10], prog: [0, 1, 0, 6], bpm: 70, pad: 0.7, pluck: 0.4, flute: 0.35, drum: 0.6, arp: [0, 1, 0, 4], lead: 'horn', th: '0 . . 1 . . 2 . 1 . . 0 . . - -', beat: 'forge' },
+    citadel:{ root: 38, scale: [0, 1, 3, 5, 6, 8, 10], prog: [0, 0, 1, 4], bpm: 76, pad: 0.7, pluck: 0.25, flute: 0.4, drum: 0.75, arp: [0, 0, 4, 0], lead: 'horn', th: '0 . 0 . 4 . 3 . 1 . . . 0 . - -', beat: 'march' },
+    b_hrothmar:  { boss: 1, root: 50, scale: [0, 2, 3, 5, 7, 9, 10], prog: [0, 6, 5, 4], bpm: 124, pad: 0.5, pluck: 0.7, flute: 0.55, drum: 1, arp: [0, 0, 4, 0], lead: 'horn', th: '0 . 0 2 3 . 2 . 4 . 3 2 0 . . .', beat: 'war' },
+    b_vorthane:  { boss: 1, root: 45, scale: [0, 2, 3, 5, 7, 8, 11], prog: [0, 5, 3, 4], bpm: 132, pad: 0.4, pluck: 0.75, flute: 0.65, drum: 0.9, arp: [0, 2, 4, 6], lead: 'choir', th: '4 . . 3 4 . 5 . 6 . . 5 4 . . .', organ: 0.5, beat: 'boss' },
+    b_azhrakel:  { boss: 1, root: 41, scale: [0, 1, 4, 5, 7, 8, 10], prog: [0, 1, 0, 6], bpm: 146, pad: 0.55, pluck: 0.9, flute: 0.55, drum: 1, arp: [0, 1, 4, 1], lead: 'horn', th: '0 1 2 . 1 . 0 . 4 . 3 2 1 . . .', beat: 'forge' },
+    b_malzareth: { boss: 1, root: 38, scale: [0, 2, 3, 5, 7, 8, 11], prog: [0, 5, 1, 4], bpm: 150, pad: 0.55, pluck: 0.85, flute: 0.7, drum: 1, arp: [0, 4, 2, 7], lead: 'both', th: '0 . 4 . 3 . 2 1 0 . 6 . 4 . . .', organ: 0.4, beat: 'war' },
   };
   const hz = m => 440 * Math.pow(2, (m - 69) / 12);
   const note = (M, deg, oct) => { const s = M.scale, n = s.length, o = Math.floor(deg / n); return M.root + s[((deg % n) + n) % n] + 12 * (o + (oct || 0)); };
+  // the lesser lords fight to their own hall's tune, at a run
+  for (const [k, from, bpm, beat] of [['kharzog', 'citadel', 136, 'war'], ['malveth', 'gloam', 128, 'boss'], ['lodeheart', 'mine', 120, 'forge'], ['cenric', 'crypt', 126, 'boss'], ['briar', 'root', 132, 'war'], ['gorvath', 'war', 130, 'war'], ['nethrys', 'cave', 128, 'boss']]) MOODS['b_' + k] = Object.assign({}, MOODS[from], { boss: 1, bpm, beat, drum: 1, pluck: 0.75, flute: 0.6 });
   let ctx = null, master = null, bus = {}, next = 0, step = 0, melDeg = 4, fadeT = {};
   function init() {
     ctx = AU.ctx; master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 3; comp.connect(master);
-    for (const k of ['pad', 'pluck', 'flute', 'drum']) { const g = ctx.createGain(); g.gain.value = 0; g.connect(comp); bus[k] = g; }
+    for (const k of ['pad', 'pluck', 'flute', 'drum', 'organ']) { const g = ctx.createGain(); g.gain.value = 0; g.connect(comp); bus[k] = g; }
     next = ctx.currentTime + 0.2;
   }
   function pad(t, freqs, dur) {
@@ -28454,14 +28673,37 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35 * v, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3); o.connect(g).connect(bus.drum); o.start(t); o.stop(t + 0.32);
     if (AU.noise) { const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), ng = ctx.createGain(); s.buffer = AU.noise; f.type = 'bandpass'; f.frequency.value = low ? 900 : 2400; ng.gain.setValueAtTime(0.06 * v, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.08); s.connect(f).connect(ng).connect(bus.drum); s.start(t, R()); s.stop(t + 0.1); } }
 
+  // ---------- the other voices ----------
+  const env = (t, dur, pk, at) => { const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(pk, t + at); g.gain.setValueAtTime(pk * 0.85, t + Math.max(at, dur * 0.75)); g.gain.linearRampToValueAtTime(0.0001, t + dur); return g; };
+  const osc = (type, f, t, dur, to, det = 0) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.detune.value = det; o.connect(to); o.start(t); o.stop(t + dur + 0.05); return o; };
+  const VOICE = {
+    flute: (t, f, d) => flute(t, f * 2, d),
+    horn: (t, f, d) => { const g = env(t, d, 0.075, 0.09), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 1.2; lp.frequency.setValueAtTime(f * 1.5, t); lp.frequency.linearRampToValueAtTime(f * 4.5, t + 0.16); lp.frequency.linearRampToValueAtTime(f * 2.2, t + d); lp.connect(g).connect(bus.flute); for (const c of [-7, 0, 7]) osc('sawtooth', f, t, d, lp, c); osc('sine', f / 2, t, d, lp); },
+    choir: (t, f, d) => { const g = env(t, d * 1.25, 0.07, d * 0.3), sum = ctx.createGain(); for (const [ff, q, v] of [[650, 8, 1], [1080, 10, 0.55], [2600, 12, 0.22]]) { const b = ctx.createBiquadFilter(), k = ctx.createGain(); b.type = 'bandpass'; b.frequency.value = ff; b.Q.value = q; k.gain.value = v * 1.6; sum.connect(b).connect(k).connect(g); } g.connect(bus.flute); for (const c of [-11, -4, 5, 12]) osc('sawtooth', f * 2, t, d * 1.25, sum, c); osc('sawtooth', f, t, d * 1.25, sum, 3); },
+    bell: (t, f, d) => { for (const [m, v] of [[1, 0.05], [2.76, 0.02], [5.4, 0.008]]) { const g = ctx.createGain(); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.6 / m); g.connect(bus.flute); osc('sine', f * 4 * m, t, 2.6 / m, g); } },
+    fiddle: (t, f, d) => { const g = env(t, d, 0.04, 0.04), b = ctx.createBiquadFilter(); b.type = 'peaking'; b.frequency.value = 2400; b.gain.value = 6; const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 4200; b.connect(lp).connect(g).connect(bus.flute); const o = osc('sawtooth', f, t, d, b), v = ctx.createOscillator(), vg = ctx.createGain(); v.frequency.value = 5.8; vg.gain.value = f * 0.007; v.connect(vg).connect(o.frequency); v.start(t); v.stop(t + d + 0.05); },
+  };
+  VOICE.both = (t, f, d) => { VOICE.horn(t, f, d); VOICE.choir(t, f, d); };
+  function organ(t, freqs, dur) { for (const f of freqs) for (const [m, v] of [[1, 0.018], [2, 0.012], [3, 0.006], [4, 0.005]]) { const g = env(t, dur * 1.02, v, 0.12); g.connect(bus.organ); osc('sine', f * m, t, dur * 1.02, g); } }
+  const bass = (t, f, d, v) => { const g = env(t, d, 0.14 * v, 0.012), lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 380; lp.connect(g).connect(bus.drum); osc('sawtooth', f, t, d, lp); osc('sine', f / 2, t, d, lp); };
+  const clank = (t, v) => { const g = ctx.createGain(); g.gain.setValueAtTime(0.09 * v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.35); const b = ctx.createBiquadFilter(); b.type = 'highpass'; b.frequency.value = 900; b.connect(g).connect(bus.drum); for (const f of [523, 1187, 1873]) osc('square', f, t, 0.35, b); };
+  // where the drums fall: [big drum, small drum, anvil] on sixteenths
+  const BEAT = { jig: [[0, 6], [3, 9, 12], []], march: [[0, 8], [6, 7, 14, 15], []], heart: [[0, 3], [], []], pick: [[0], [], [4, 12]], forge: [[0, 6, 10], [4, 12], [4, 12]], war: [[0, 3, 6, 8, 11], [4, 12, 14], []], boss: [[0, 6, 8, 14], [4, 12], []] };
+
   // one sixteenth at a time; a bar is 16 steps, a chord lasts a bar
   function schedule(t) {
     const M = MOODS[MU.mood], sp = 60 / M.bpm / 4, s = step % 16, barI = Math.floor(step / 16) % 4, deg = M.prog[barI];
+    const th = M.th && (M._th || (M._th = M.th.split(' '))), hot = MU.heat;   // hot: 0 strolling, 1 a fight is on
+    if (M.organ && s === 0) organ(t, [note(M, deg, -1), note(M, deg + 2, 0), note(M, deg + 4, 0)].map(hz), sp * 16);
+    if (M.boss) { if (s % 2 === 0 && s !== 14) bass(t, hz(note(M, deg, -1)), sp * 1.6, s % 8 === 0 ? 1 : 0.6 + 0.3 * hot); }
+    else if (hot > 0.3 && M.th) { if (s % 4 === 0) bass(t, hz(note(M, deg, -1)), sp * 3, hot * 0.7); }
+    if (th && s % 2 === 0 && (M.boss ? barI !== 0 || MU.bar > 4 : barI < 2 || hot > 0.5)) { const i = (barI % 2) * 8 + s / 2, c = th[i]; if (c !== '.' && c !== '-') { let n = 1; while (i + n < th.length && th[i + n] === '.') n++; VOICE[M.lead](t, hz(note(M, +c + (M.boss && barI > 1 ? deg : 0), M.boss ? 1 : 0)), sp * 2 * n * 0.95); } }
     if (s === 0) { pad(t, [note(M, deg, -1), note(M, deg + 2, -1), note(M, deg + 4, -1)].map(hz), sp * 16); MU.bar++; }
-    if (M.pluck && s % 2 === 0 && (MU.mood === 'battle' || MU.mood === 'boss' || R() < 0.85)) { const a = M.arp[(s / 2) % M.arp.length]; pluck(t, hz(note(M, deg + a, s % 8 === 0 ? 0 : 0)), s % 8 === 0 ? 1 : 0.65); }
-    if (M.flute && s % 4 === 0 && R() < (MU.mood === 'night' ? 0.25 : 0.42)) { melDeg += [-2, -1, -1, 0, 1, 1, 2][Math.floor(R() * 7)]; melDeg = Math.max(0, Math.min(11, melDeg)); if (R() < 0.3) melDeg = deg + [0, 2, 4][Math.floor(R() * 3)] + 7;
+    if (M.pluck && s % 2 === 0 && (M.boss || MU.mood === 'battle' || MU.mood === 'boss' || R() < 0.85)) { const a = M.arp[(s / 2) % M.arp.length]; pluck(t, hz(note(M, deg + a, s % 8 === 0 ? 0 : 0)), s % 8 === 0 ? 1 : 0.65); }
+    if (M.flute && !M.th && s % 4 === 0 && R() < (MU.mood === 'night' ? 0.25 : 0.42)) { melDeg += [-2, -1, -1, 0, 1, 1, 2][Math.floor(R() * 7)]; melDeg = Math.max(0, Math.min(11, melDeg)); if (R() < 0.3) melDeg = deg + [0, 2, 4][Math.floor(R() * 3)] + 7;
       flute(t, hz(note(M, melDeg, 1)), sp * (R() < 0.5 ? 4 : 6)); }
-    if (M.drum) { if (MU.mood === 'deep') { if (s === 0 && barI % 2 === 0) drum(t, true, 0.6); }
+    if (M.drum && M.beat) { const B = BEAT[M.beat]; if (B[0].includes(s) && (M.beat !== 'heart' || barI % 2 === 0)) drum(t, true, M.beat === 'heart' && s ? 0.5 : 1); if (B[1].includes(s)) drum(t, false, 0.7); if (B[2].includes(s)) clank(t, 0.7); if (hot > 0.5 && !M.boss) { if (s % 4 === 0) drum(t, true, 0.8); if (s % 4 === 2) drum(t, false, 0.5); } if (M.boss && (s >= 12 && barI === 3)) drum(t, false, 0.5 + (s - 12) * 0.12); }
+    else if (M.drum) { if (MU.mood === 'deep') { if (s === 0 && barI % 2 === 0) drum(t, true, 0.6); }
       else { if (s === 0 || s === 8 || (MU.mood === 'boss' && (s === 6 || s === 14))) drum(t, true, 1); if (s === 4 || s === 12) drum(t, false, 0.7); if (MU.mood === 'boss' && s % 2 === 1 && R() < 0.3) drum(t, false, 0.35); } }
     step++; return sp;
   }
@@ -28472,28 +28714,34 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     let foe = null, boss = false;
     for (const e of (ENEMIES[AREA.name] || [])) { if (e.dead || !e.aggro || !e.g) continue; const d = Math.hypot(e.g.position.x - PL.pos.x, e.g.position.z - PL.pos.z); if (d < 24) { foe = e; if (e.boss || e.chief || e.isBoss) boss = true; } }
     if (foe) battleUntil = t + (boss ? 8 : 6);
+    const here = { cave: 'cave', deep: 'burning', under: 'gloam', citadel: 'citadel', mine: 'mine', crypt: 'crypt', root: 'root' }[AREA.name];
+    MU.heatW = foe || t < battleUntil ? 1 : 0;
+    if (foe || t < battleUntil) { const king = boss && foe ? (ENEMIES[AREA.name] || []).find(e => !e.dead && e.aggro && MOODS['b_' + e.kind]) : null; if (king) return 'b_' + king.kind; if (!foe && MOODS[MU.mood] && MOODS[MU.mood].boss && t < battleUntil) return MU.mood; if (!boss && here) return here; }
     if (foe || t < battleUntil) return boss || (MU.mood === 'boss' && t < battleUntil) ? 'boss' : 'battle';
-    if (/^(cave|deep|under|citadel|mine|crypt|root)$/.test(AREA.name)) return 'deep';
+    if (here) return here;
+    if (window.WAR && WAR.siege) return 'war';
+    if (AREA.music) return 'tavern';
     const h = window.DAYN ? DAYN.hour() : 12, dark = h >= 21 || h < 5.5;
     if (dark) return 'night';
     if (AREA.inside || AREA.name === 'hall') return 'town';
+    if (window.WAR && WAR.red > 0.4 && Math.hypot(PL.pos.x, PL.pos.z + 45) < 60) return 'war';
     return typeof townMask === 'function' && townMask(PL.pos.x, PL.pos.z) > 0.4 ? 'town' : 'wilds';
   }
   function levels(now, quick) {
     const M = MOODS[MU.mood], tau = quick ? 0.4 : 1.6;
-    for (const k in bus) bus[k].gain.setTargetAtTime(M[k] || 0, now, tau);
+    MU.heat = MU.heat || 0; for (const k in bus) bus[k].gain.setTargetAtTime((M[k] || 0) + (k === 'drum' && M.th && !M.boss ? 0.6 * MU.heat : 0), now, tau);
   }
   function tick() {
     if (!AU.ctx || !MU.on) { if (master) master.gain.setTargetAtTime(0, AU.ctx ? AU.ctx.currentTime : 0, 0.3); return; }
     if (!ctx) init();
     const now = ctx.currentTime, off = AU.muted || (AREA && AREA.music && GAME.flags && GAME.flags.song);   // the tavern bard plays instead
     master.gain.setTargetAtTime(off ? 0 : MU.vol * 0.55, now, 0.5);
-    MU.want = pickMood();
+    MU.want = pickMood(); { const h0 = MU.heat || 0; MU.heat = h0 + ((MU.heatW || 0) - h0) * (MU.heatW ? 0.06 : 0.015); if (MU.mood && Math.abs(MU.heat - (MU.heatL || 0)) > 0.1) { MU.heatL = MU.heat; levels(now, true); } }
     if (!MU.mood) { MU.mood = MU.want; levels(now, true); }
     if (next < now) next = now + 0.05;
     while (next < now + 0.35) {
-      if (step % 16 === 0 && MU.want !== MU.mood) { const urgent = MU.want === 'battle' || MU.want === 'boss'; MU.mood = MU.want; step = 0; levels(next, urgent); }
-      else if (MU.want !== MU.mood && (MU.want === 'battle' || MU.want === 'boss') && step % 4 === 0) { MU.mood = MU.want; step = 0; levels(next, true); }
+      if (step % 16 === 0 && MU.want !== MU.mood) { const urgent = MU.want === 'battle' || MU.want === 'boss' || MOODS[MU.want].boss; MU.bar = 0; MU.mood = MU.want; step = 0; levels(next, urgent); }
+      else if (MU.want !== MU.mood && (MU.want === 'battle' || MU.want === 'boss' || MOODS[MU.want].boss) && step % 4 === 0) { MU.mood = MU.want; step = 0; levels(next, true); }
       next += schedule(next);
     }
   }
@@ -30475,7 +30723,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     if (CO.guest && P[0] && t - P[0].seen > 20 && up) { P[0].seen = t; try { up.close(); } catch (_) {} return; }
     if (beat % 2 === 0) { send({ t: 's', a: AREA.name, x: +PL.pos.x.toFixed(2), z: +PL.pos.z.toFixed(2), y: +PL.yaw.toFixed(2), h: Math.ceil(PL.hp), m: PL.maxHp, d: PL.dead || !started() ? 1 : 0, l: PROGX.PROG.lv || 1, n: myName() }); if (others().length) foeTick(t); }
     if (others().length) rigTick(t);
-    if (!CO.guest && beat % 30 === 0) { send({ t: 'w', c: window.MINDS && MINDS.C ? MINDS.C.t : null, x: window.WEATHER ? WEATHER.kind : null }); hostSpawns(); }
+    if (!CO.guest && beat % 30 === 0) { send({ t: 'w', c: window.MINDS && MINDS.C ? MINDS.C.t : null, x: window.WEATHER ? WEATHER.kind : null, v: window.WAR ? WAR.net() : null }); hostSpawns(); }
     if (beat % 8 === 0) hud();
     if (arrive && CO.guest && P[0] && P[0].known && started() && !travelling) { arrive = false; CO.goTo(0); }
   }
@@ -30483,7 +30731,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     CO.stats.rx++;
     if (CO.guest && m.t === 'join') { addPlayer(m.id, m.name); if (P[m.id]) tell(P[m.id].name + ' has joined.'); sendRigs(m.id); refresh(); return; }
     if (CO.guest && m.t === 'bye') { if (P[m.id]) tell(P[m.id].name + ' has left.'); dropPlayer(m.id); refresh(); return; }
-    if (CO.guest && m.t === 'w') { const C = window.MINDS && MINDS.C; if (C && Number.isFinite(m.c) && Math.abs(C.t - m.c) > 3) C.t = clamp(m.c, 0, 1439); if (window.WEATHER && m.x) { if (WEATHER.kind !== m.x) WEATHER.set(m.x); WEATHER.next = now() + 600; } return; }
+    if (CO.guest && m.t === 'w') { const C = window.MINDS && MINDS.C; if (C && Number.isFinite(m.c) && Math.abs(C.t - m.c) > 3) C.t = clamp(m.c, 0, 1439); if (window.WAR) WAR.got(m.v); if (window.WEATHER && m.x) { if (WEATHER.kind !== m.x) WEATHER.set(m.x); WEATHER.next = now() + 600; } return; }
     if (CO.guest && m.t === 'sp') return gotSpawns(m);
     const p = P[m.from]; if (!p) return;
     if (m.t === 's') { p.area = str(m.a, 24); p.tp.set(num(m.x), 0, num(m.z)); p.yaw = num(m.y); p.maxHp = Math.max(1, num(m.m, 100)); p.hp = num(m.h, 100); p.dead = !!m.d; p.lv = num(m.l, 1); const n = str(m.n, 18); if (n && n !== p.name) { p.name = n; p.el.firstChild.textContent = n; } if (!p.known) { p.known = true; p.pos.copy(p.tp); } }
@@ -32791,6 +33039,203 @@ window.SCULPT = (() => {
     }, held);
   };
 })();
+
+// ================= BOSS MOMENTS: an entrance, new tricks at half health, and a death the room remembers =================
+// Entrance: the first time one of the four great kings turns on you the picture narrows, they arrive, and their name comes up. Any key skips it.
+// Half health: on top of boss_phases.js each king gets patterns of their own, all marked on the ground before they land.
+// Death: the Gloamreach warms, the Deep cools, the Citadel goes dark and cracks open, the barrow dead lie down. It stays that way.
+// Handle: window.BOSSM { cine, start(e), fall(key), calm }
+(function () {
+  if (typeof updateEnemies !== 'function' || typeof postCamera !== 'function' || typeof RLM === 'undefined') return;
+  const BM = window.BOSSM = { cine: null, seen: {}, calm: {} }, PI = Math.PI, TAU = PI * 2, R = Math.random, cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), sm = x => x * x * (3 - 2 * x);
+  const WHO = {
+    hrothmar: { t: ['HROTHMAR', 'the Barrow-King'], how: 'rise', c: 0x7ac8ff, say: 'Who wakes the dead from their counting?' },
+    vorthane: { t: ['VORTHANE', 'the Hollow King'], how: 'descend', c: 0x8affd0, say: 'Kneel. Everything that comes down here learns to.' },
+    azhrakel: { t: ['AZHRAKEL', 'the Ember Tyrant'], how: 'erupt', c: 0xff6a20, say: 'Another candle walks in out of the dark.' },
+    malzareth: { t: ['MALZARETH', 'the Demon King'], how: 'leap', c: 0xff3a14, say: 'They sent one. I am almost insulted.' },
+    kharzog: { t: ['KHARZOG', 'Marshal of the Host'], how: 'erupt', c: 0xff5a20, say: 'Chains for your town. Chains for you.' },
+    malveth: { t: ['MALVETH', 'High Cantor of the Cinder Choir'], how: 'descend', c: 0xff7a30, say: 'You are in time for the last verse.' },
+  };
+  const coop = () => !!(window.COOP && COOP.on);
+  const puff = (p, c, n, sp, sz, life) => { try { RLM.puff(p, c, n, sp, sz, life); } catch (_) {} }, thump = (v, f) => { try { RLM.thump(v, f); } catch (_) {} };
+  // ---------- the picture narrows ----------
+  const st = document.createElement('style'); st.textContent = `#bmT,#bmB{position:fixed;left:0;right:0;height:0;background:#000;z-index:60;transition:height .45s ease;pointer-events:none}#bmT{top:0}#bmB{bottom:0}body.bm #bmT,body.bm #bmB{height:11vh}#bmN{position:fixed;left:0;right:0;bottom:15vh;text-align:center;z-index:61;pointer-events:none;opacity:0;transition:opacity .5s;font-family:Georgia,serif;color:#f2e6cc;text-shadow:0 2px 14px #000,0 0 30px #000}#bmN.on{opacity:1}#bmN b{display:block;font-weight:400;font-size:min(9vw,62px);letter-spacing:.3em;margin-right:-.3em}#bmN i{display:block;font-size:min(4vw,21px);letter-spacing:.12em;opacity:.85}#bmN u{display:block;text-decoration:none;font-size:min(3.6vw,17px);margin-top:12px;font-style:italic;opacity:.75}`; document.head.appendChild(st);
+  const el = id => { const d = document.createElement('div'); d.id = id; document.body.appendChild(d); return d; }, bT = el('bmT'), bB = el('bmB'), bN = el('bmN'); void bT; void bB;
+  const hid = []; const bars = on => { document.body.classList.toggle('bm', on); if (on) { if (hid.length) return; const cv = renderer.domElement, hide = n => { for (const c of n.children) { if (/^bm/.test(c.id) || /^(STYLE|SCRIPT)$/.test(c.tagName) || c === cv) continue; if (c.contains(cv)) hide(c); else { hid.push([c, c.style.opacity]); c.style.setProperty('opacity', '0', 'important'); } } }; hide(document.body); } else { for (const [c, o] of hid) { c.style.removeProperty('opacity'); if (o) c.style.opacity = o; } hid.length = 0; } };
+  const card = (a, b, c) => { bN.innerHTML = `<b>${a}</b><i>${b}</i>${c ? `<u>“${c}”</u>` : ''}`; bN.classList.add('on'); };
+  function stop() { const C = BM.cine; if (!C) return; BM.cine = null; bars(false); bN.classList.remove('on'); if (C.e && C.e.g && C.kind === 'in') { C.e.g.position.copy(C.p); C.e.cd = Math.max(C.e.cd || 0, 1.1); C.e.atk = null; } }
+  BM.start = function (e) { const W0 = WHO[e.kind]; if (!W0 || BM.cine) return; BM.seen[e.kind] = true; const p = e.g.position.clone(), pl = PL.pos, dx = pl.x - p.x, dz = pl.z - p.z; e.g.rotation.y = Math.atan2(dx, dz); e.atk = null; PL.attack = null; PL.vel.set(0, 0, 0);
+    BM.cine = { kind: 'in', e, w: W0, p, t: 0, dur: 4.3, yaw: Math.atan2(dx, dz), area: AREA.name, h: BM.tall(e), done: {} }; bars(true); thump(0.3, 60); };
+  BM.tall = e => { try { const b = new THREE.Box3(); e.g.updateMatrixWorld(true); const q = new THREE.Vector3(); (e.B && e.B.neck ? e.B.neck : e.g).getWorldPosition(q); return cl(q.y - e.g.position.y, 1.4, 5); } catch (_) { return 2.2; } };
+  addEventListener('keydown', ev => { if (BM.cine && BM.cine.t > 0.5 && !['ShiftLeft', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(ev.code)) stop(); }, true); addEventListener('mousedown', () => { if (BM.cine && BM.cine.t > 0.8) stop(); }, true);
+  // ---------- how each of them arrives ----------
+  function play(C, dt) { const e = C.e, P = e.g.position, c = C.w.c; C.t += dt; const t = C.t; if (C.area !== AREA.name || PL.dead || !e.g.parent) return stop();
+    if (C.kind === 'in') { let y = C.p.y, x = C.p.x, z = C.p.z; const how = C.w.how;
+      if (how === 'rise') { const k = sm(cl(t / 1.9)); y -= (1 - k) * (C.h + 0.7); x += (1 - k) * Math.sin(t * 60) * 0.03; if (t < 1.9 && R() < dt * 26) puff(new V3(C.p.x + (R() - 0.5) * 1.6, C.p.y + 0.1, C.p.z + (R() - 0.5) * 1.6), R() < 0.3 ? c : 0x5a4a38, 3, 2, 0.6, 0.8); shake = Math.max(shake, t < 1.9 ? 0.025 : 0); }
+      else if (how === 'descend') { const k = sm(cl(t / 2)); y += (1 - k) * 5.5; if (t < 2 && R() < dt * 20) puff(new V3(C.p.x + (R() - 0.5) * 1.4, y + R() * C.h, C.p.z + (R() - 0.5) * 1.4), c, 2, 1, 0.6, 0.9); }
+      else if (how === 'erupt') { const k = sm(cl((t - 0.7) / 0.8)); y -= (1 - k) * (C.h + 0.8); if (t < 1.7 && R() < dt * 40) puff(new V3(C.p.x + (R() - 0.5) * 2.4, C.p.y + R() * 1.5, C.p.z + (R() - 0.5) * 2.4), R() < 0.25 ? 0x2a1c16 : c, 4, 4, 0.9, 0.7); shake = Math.max(shake, t < 1.6 ? 0.03 : 0); }
+      else if (how === 'leap') { const k = cl((t - 0.5) / 1.1), b = 5.5; x -= Math.sin(C.yaw) * b * (1 - k); z -= Math.cos(C.yaw) * b * (1 - k); y += Math.sin(k * PI) * 4.5 + (1 - k) * 2.2; }
+      P.set(x, y, z); e.g.rotation.y = C.yaw;
+      const land = how === 'leap' ? 1.6 : how === 'erupt' ? 1.5 : 1.9; if (t > land && !C.done.land) { C.done.land = true; shake = Math.max(shake, 0.12); thump(0.35, 46); for (let i = 0; i < 14; i++) { const a = i / 14 * TAU; puff(new V3(C.p.x + Math.cos(a) * 1.6, C.p.y + 0.2, C.p.z + Math.sin(a) * 1.6), i % 3 ? c : 0x4a4038, 3, 3, 0.9, 0.8); } BM.roar && BM.roar(); card(C.w.t[0], C.w.t[1], C.w.say); }
+      if (t > C.dur) stop(); }
+    else { if (t > C.dur) stop(); } }
+  const _pc = postCamera, _look = new V3(), _pos = new V3();
+  postCamera = function () { _pc(); const C = BM.cine; if (!C) return; const P = C.kind === 'in' ? C.p : C.e.g.position, t = C.t, s = cl(C.h / 1.8, 0.8, 2.6);
+    if (C.kind === 'in') { const k = sm(cl(t / C.dur)), a = C.yaw + 0.75 - k * 0.55, d = (5.4 - k * 1.5) * s; _pos.set(P.x + Math.sin(a) * d, P.y + 0.55 + k * 0.5, P.z + Math.cos(a) * d); _look.set(P.x, (C.e.g.position.y + P.y * 2) / 3 + C.h * 0.72, P.z); }
+    else { const a = C.yaw + 0.5 + t * 0.16, d = (4.6 + t * 0.9) * s; _pos.set(P.x + Math.sin(a) * d, C.gy + 1.4 + t * 0.55, P.z + Math.cos(a) * d); _look.set(P.x, C.gy + 0.9 + t * 0.25, P.z); }
+    try { const g = groundAt(_pos.x, _pos.z) + 0.4; if (_pos.y < g) _pos.y = g; } catch (_) {} const sh = shake * 0.5; camera.position.set(_pos.x + (R() - 0.5) * sh, _pos.y + (R() - 0.5) * sh, _pos.z + (R() - 0.5) * sh); camera.lookAt(_look); };
+  const _hp = hurtPlayer; hurtPlayer = function () { if (BM.cine) return false; return _hp.apply(this, arguments); };
+
+  // ---------- half health: what each king does that nothing else does ----------
+  const ok = (x, z) => { const A = AREA; if (!A.constrain) return true; const q = new V3(x, 0, z); A.constrain(q, 0.2); return Math.hypot(q.x - x, q.z - z) < 1.5; };
+  const mk = (e, x, z, r, d, kind, f = 0.8) => { if (ok(x, z)) RLM.mark(x, z, r, d, Math.round(e.dmg[0] * f), kind, e); };
+  const PAT = {
+    hrothmar: [e => { const P = e.g.position, a0 = Math.atan2(PL.pos.x - P.x, PL.pos.z - P.z); for (const o of [-0.42, 0, 0.42]) for (let i = 1; i < 7; i++) mk(e, P.x + Math.sin(a0 + o) * i * 2, P.z + Math.cos(a0 + o) * i * 2, 1.2, 0.7 + i * 0.14, 'ice'); }, e => { for (let i = 0; i < 4; i++) { const a = R() * TAU, d = i ? 2.6 : 0; mk(e, PL.pos.x + Math.cos(a) * d, PL.pos.z + Math.sin(a) * d, 1.7, 1.1 + i * 0.25, 'ice'); } }],
+    vorthane: [e => { const P = e.g.position, g = R() * TAU; for (let w = 0; w < 3; w++) { const rad = 3 + w * 3.1, n = Math.round(rad * 2.1); for (let i = 0; i < n; i++) { const a = i / n * TAU; if (Math.abs(Math.atan2(Math.sin(a - g - w * 0.5), Math.cos(a - g - w * 0.5))) < 0.55) continue; mk(e, P.x + Math.cos(a) * rad, P.z + Math.sin(a) * rad, 1.35, 1.1 + w * 0.65, 'ice'); } } },
+      e => { const P = e.g.position, H = [0, -110], a = cam.yaw; let x = PL.pos.x + Math.sin(a) * 4.5, z = PL.pos.z + Math.cos(a) * 4.5; const d = Math.hypot(x - H[0], z - H[1]); if (d > 11) { x = H[0] + (x - H[0]) / d * 11; z = H[1] + (z - H[1]) / d * 11; } for (let i = 0; i < 4; i++) puff(new V3(P.x, P.y + 0.5 + i * 0.6, P.z), 0x8affd0, 8, 2.5, 0.9, 0.8); P.x = x; P.z = z; e.g.rotation.y = Math.atan2(PL.pos.x - x, PL.pos.z - z); for (let i = 0; i < 4; i++) puff(new V3(x, P.y + 0.5 + i * 0.6, z), 0x8affd0, 8, 2.5, 0.9, 0.8); e.atk = null; e.cd = 0.7; thump(0.2, 140); for (let i = 0; i < 8; i++) { if (i % 4 === 3) continue; const b = i / 8 * TAU; mk(e, PL.pos.x + Math.cos(b) * 3.2, PL.pos.z + Math.sin(b) * 3.2, 1.2, 1.3, 'ice', 0.7); } }],
+    azhrakel: [e => { const H = [0, -98], a = R() * TAU, nx = Math.cos(a), nz = Math.sin(a); for (let i = -3; i <= 3; i++) for (let j = -3; j <= 3; j++) { const x = H[0] + i * 3.6, z = H[1] + j * 3.6; if (Math.hypot(x - H[0], z - H[1]) > 12) continue; const s = (x - H[0]) * nx + (z - H[1]) * nz; if (Math.abs(s) < 0.6) continue; mk(e, x, z, 2, s > 0 ? 1.9 : 3.9, 'fire', 0.75); } toast('Half the floor begins to glow. Move!'); }, e => { const x0 = PL.pos.x, z0 = PL.pos.z; for (let i = 0; i < 7; i++) setTimeout(() => { if (!e.dead && e.aggro && !PL.dead) mk(e, PL.pos.x, PL.pos.z, 1.5, 0.75, 'fire', 0.7); }, i * 420); void x0; void z0; }],
+    malzareth: [e => { const P = e.g.position, a0 = R() * TAU; for (let w = 0; w < 3; w++) for (let k = 0; k < 4; k++) for (let i = 1; i < 6; i++) { const a = a0 + k * PI / 2 + w * 0.4; mk(e, P.x + Math.cos(a) * i * 2.5, P.z + Math.sin(a) * i * 2.5, 1.35, 1.2 + w * 0.8, 'fire', 0.7); } }, e => { const P = e.g.position; for (let i = 0; i < 26; i++) { const a = i * 0.62, d = 2 + i * 0.42; mk(e, P.x + Math.cos(a) * d, P.z + Math.sin(a) * d, 1.4, 0.9 + i * 0.1, i % 2 ? 'fire' : 'meteor', 0.7); } }],
+    kharzog: [e => { const P = e.g.position; for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; mk(e, P.x + Math.cos(a) * 4.4, P.z + Math.sin(a) * 4.4, 1.3, 1 + (i % 2) * 0.5, 'fire'); } }],
+  };
+
+  // ---------- the room remembers ----------
+  const KEYS = { under: 'vorthane', deep: 'azhrakel', citadel: 'malzareth' }, H0 = {}, cA = new THREE.Color(), cB = new THREE.Color();
+  const mixc = (a, b, u) => cA.set(a).lerp(cB.set(b), u).getHex();
+  function room(k, u) { const A = AREAS[k], B = window.RBLD; if (!A || !B) return; if (!H0[k]) H0[k] = { hemi: A.hemi.slice(), sun: A.sun.slice(), fires: null }; const h = H0[k]; B.calm = B.calm || {}; B.calm[k] = u;
+    const T = { under: [[0xffe6c0, 0x6a6a50, 3.4], [0xffe8c0, 3]], deep: [[0xc8d0dc, 0x5a5048, 2.6], [0xd8e0f0, 2.4]], citadel: [[0xd8d8e0, 0x5a4a48, 2.6], [0xe0e4f0, 2.8]] }[k];
+    A.hemi = [mixc(h.hemi[0], T[0][0], u), mixc(h.hemi[1], T[0][1], u), h.hemi[2] + (T[0][2] - h.hemi[2]) * u]; A.sun = [mixc(h.sun[0], T[1][0], u), h.sun[1] + (T[1][1] - h.sun[1]) * u];
+    if (AREA === A) { hemi.color.set(A.hemi[0]); hemi.groundColor.set(A.hemi[1]); hemi.intensity = A.hemi[2]; sun.color.set(A.sun[0]); sun.intensity = A.sun[1]; }
+    const L = B.lava && B.lava[k]; if (L) L.uniforms.uH.value = (k === 'deep' ? 1 : 0.85) * (1 - 0.72 * u);
+    if (k === 'under') { for (const b of B.beams || []) b.material.uniforms.uC.value.copy(cA.set(0x16383a).lerp(cB.set(0x8a6a30), u)); for (const f of A.fires || []) if (f.L) { f.c0 = f.c0 ?? f.L.color.getHex(); f.L.color.set(mixc(f.c0, 0xffd080, u)); } }
+    if (k === 'deep') { if (RLM.embers) RLM.embers.visible = u < 0.9; for (const b of B.bob || []) b.drop = u; }
+    if (k === 'citadel') { if (B.win) B.win.visible = u < 0.55; (B.fans && B.fans.citadel || []).forEach((m, i) => { m.p0 = m.p0 || m.position.clone(); const v = cl(u * 2 - (i * 37 % 10) / 10); m.rotation.x = v * 1.35; m.rotation.z = v * ((i * 13 % 7) - 3) * 0.12; m.position.y = m.p0.y - v * 2.6; m.position.z = m.p0.z + v * 1.2; }); if (u > 0.01 && B.day) { const b = B.day(); b.material.uniforms.uC.value.set(0xb0a890).multiplyScalar(u); } }
+  }
+  const FALL = { hrothmar: ['The barrow dead fall where they stand.'], vorthane: ['The cold goes out of the stone. All along the river, the dead lie down.'], azhrakel: ['The fire sinks. Black crust closes over the sea of flame.'], malzareth: ['The throne breaks. Far above, for the first time in an age, there is daylight.'] };
+  BM.fall = function (key, e) { const k = Object.keys(KEYS).find(x => KEYS[x] === key); if (k) BM.calm[k] = { u: 0 };
+    if (FALL[key]) setTimeout(() => toast(FALL[key][0]), 3400);
+    if (e && e.g) { hitstop = Math.max(hitstop, 0.3); shake = Math.max(shake, 0.16); thump(0.4, 40); if (key === 'hrothmar') for (const f of ENEMIES[AREA.name] || []) if (!f.dead && !f.isMinion && !f.party && !f.realmAlly && (f.addOf === e || (f.kind === 'skeleton' && Math.hypot(f.g.position.x - e.g.position.x, f.g.position.z - e.g.position.z) < 45))) try { damageEnemy(f, { def: { dmg: [999, 999] }, dmgF: 1 }); } catch (_) {}
+      const w = WHO[key]; if (w && !coop()) { BM.cine = { kind: 'out', e, w, p: e.g.position.clone(), t: 0, dur: 5, yaw: Math.atan2(PL.pos.x - e.g.position.x, PL.pos.z - e.g.position.z), area: AREA.name, h: BM.tall(e), gy: groundAt(e.g.position.x, e.g.position.z), done: {} }; bars(true); setTimeout(() => { if (BM.cine && BM.cine.kind === 'out') card(w.t[0], 'has fallen'); }, 700); }
+      for (let i = 0; i < 10; i++) setTimeout(() => { if (e.g) puff(new V3(e.g.position.x + (R() - 0.5), e.g.position.y + R() * 2, e.g.position.z + (R() - 0.5)), w ? w.c : 0xffffff, 7, 3, 1, 1.1); }, i * 240); } };
+
+  const _ue = updateEnemies; let chk = 0; const wasDead = new WeakMap();
+  updateEnemies = function (dt, t) {
+    if (BM.cine && BM.cine.kind === 'in') { try { play(BM.cine, dt); } catch (err) { console.error('boss moments', err); stop(); } return; }
+    const r = _ue.apply(this, arguments);
+    try { if (BM.cine) play(BM.cine, dt);
+      for (const e of ENEMIES[AREA.name] || []) { const w = WHO[e.kind]; if (!w || !e.g || e.isMinion) continue;
+        const was = wasDead.get(e); if (e.dead) { if (was === false) BM.fall(e.kind, e); wasDead.set(e, true); continue; } wasDead.set(e, false);
+        const d = Math.hypot(PL.pos.x - e.g.position.x, PL.pos.z - e.g.position.z);
+        if (!BM.seen[e.kind] && e.aggro && !e.dormant && d < 17 && d > 1.2 && !PL.dead && !DLG.open && !coop() && e.hp > e.maxHp * 0.6) { BM.start(e); break; }
+        if (e.ph2 && e.aggro && d < 26 && !PL.dead && PAT[e.kind] && !(window.COOP && COOP.guest)) { e.bmT = (e.bmT ?? 2.5) - dt; if (e.bmT <= 0) { const L = PAT[e.kind]; e.bmI = ((e.bmI ?? -1) + 1) % L.length; e.bmT = e.hp < e.maxHp * 0.25 ? 5.2 : 7; L[e.bmI](e); } } }
+    } catch (err) { if (!BM.err) { BM.err = err; console.error('boss moments', err); } }
+    return r; };
+  { const _w = worldTick; worldTick = function (dt) { _w(dt); for (const k in BM.calm) { const c = BM.calm[k]; if (c.u < 1) { c.u = Math.min(1, c.u + dt / 6); room(k, sm(c.u)); if (k === 'citadel' && AREA.name === k && R() < dt * 5) { const a = R() * TAU, d = R() * 14; puff(new V3(a ? Math.cos(a) * d : 0, 6, -102 + Math.sin(a) * d), 0x4a4240, 5, 1.5, 1.1, 1.4); shake = Math.max(shake, 0.04); } } } }; }
+  { const _s = setArea; setArea = function (n, s) { stop(); const r = _s.apply(this, arguments); try { const k = AREA.name; if (KEYS[k] && RLM.bossDown(KEYS[k])) { BM.calm[k] = { u: 1 }; room(k, 1); } else if (KEYS[k] && BM.calm[k]) { delete BM.calm[k]; room(k, 0); } } catch (e) { console.error(e); } return r; }; }
+  BM.roar = () => { try { if (AU.muted || !AU.ctx) return; const c = AU.ctx, t = c.currentTime, g = c.createGain(), lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(900, t); lp.frequency.exponentialRampToValueAtTime(220, t + 2.2); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.28, t + 0.06); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.4); lp.connect(g).connect(c.destination); for (const f of [55, 82.4, 58.3]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.connect(lp); o.start(t); o.stop(t + 2.5); } } catch (_) {} };
+  BM.stop = stop; BM.room = room; BM.PAT = PAT;
+})();
+
+// ================= THE DEMON KING FIGHTS BACK =================
+// Every general you kill turns the war hotter. One: the sky reddens, families come down the road with what they can carry, stakes go up
+// before the gate of Brackenhold. Two: more of all of it. All three: Malzareth sends everything he has left at that gate, once, in four waves.
+// Hold it and he stands alone. Lose it and the town burns, and he will try again. Kill the king and the sky clears for good.
+// Handle: window.WAR { stage(), force(n), siege, start() }
+(function () { try {
+  if (typeof RLM === 'undefined' || !window.RAIDX || !window.DAYN) return;
+  const PI = Math.PI, R = Math.random, pick = a => a[Math.floor(R() * a.length)], cl = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v)), GZ = -40, gy = (x, z) => WH(x, z);
+  const W8 = window.WAR = { forced: null, siege: null, red: 0 }, F = () => RLM.F(), ST = () => { const f = F(); return f.war || (f.war = {}); }, down = k => RLM.bossDown(k), guest = () => !!(window.COOP && COOP.guest);
+  const stage = W8.stage = () => W8.forced != null ? W8.forced : guest() && W8.remote ? W8.remote.s : down('malzareth') ? 0 : ['vorthane', 'kharzog', 'azhrakel'].filter(down).length;
+  // in co-op the host's war is everybody's: [stage, held, siege wave or null, left, gate %, seconds to the next wave]
+  W8.net = () => { const S = W8.siege, g = gate(); return [stage(), ST().held ? 1 : 0, S ? S.w : null, S ? S.foes.filter(e => !e.dead).length : 0, Math.round((g && !g.ruined ? g.hp / g.max : S ? S.gate : 1) * 100), S ? Math.ceil(S.rest) : 0]; };
+  W8.got = v => { if (!Array.isArray(v)) { W8.remote = null; return; } const n = (x, a, b) => cl(Math.floor(+x) || 0, a, b); W8.remote = { s: n(v[0], 0, 3), held: !!v[1], w: v[2] === null ? null : n(v[2], -1, 9), left: n(v[3], 0, 99), g: n(v[4], 0, 100), rest: n(v[5], 0, 99) }; };
+  const rsg = () => guest() && W8.remote && W8.remote.w !== null ? W8.remote : null;
+  W8.force = n => { W8.forced = n; };
+  const news = (id, t, o) => { try { MINDS.fact(id, Object.assign({ news: [t], imp: 4, seeR: 0 }, o || {})); } catch (_) {} try { const C = MINDS.C; if (C && C.log) C.log.unshift({ d: C.day, txt: t.replace(/\{P\}/g, 'you'), kind: 'raid' }); } catch (_) {} };
+
+  // ---------- red skies ----------
+  const want = () => W8.siege || rsg() ? 0.95 : [0, 0.34, 0.56, (guest() && W8.remote ? W8.remote.held : ST().held) ? 0.5 : 0.8][stage()] || 0, cc = new THREE.Color(), SKY = { top: 0x84382c, mid: 0xc46a48, bot: 0xf0b070 }; let dome = null;
+  const _pl = DAYN.place; DAYN.place = function () { _pl.apply(this, arguments); if (!AREA || AREA.name !== 'city' || W8.red < 0.01) return; const D = DAYN.S.D, k = W8.red, br = 0.25 + 0.75 * D;
+    if (!dome) CITY.traverse(o => { if (!dome && o.material && o.material.uniforms && o.material.uniforms.top && o.material.side === THREE.BackSide) dome = o; });
+    if (dome) for (const n of ['top', 'mid', 'bot']) dome.material.uniforms[n].value.lerp(cc.set(SKY[n]).multiplyScalar(br), Math.min(1, k * 1.08));
+    if (scene.fog) scene.fog.color.lerp(cc.set(0xb8643c).multiplyScalar(br), k * 0.62); if (scene.background && scene.background.isColor) scene.background.copy(scene.fog.color); sun.color.lerp(cc.set(0xff8a50), k * 0.55); hemi.color.lerp(cc.set(0xd89078), k * 0.5); sun.intensity *= 1 - k * 0.14; for (const m of DAYN.S.cloudM || []) m.color.lerp(cc.set(0x8a3a2a).multiplyScalar(br), k * 0.75); };
+
+  // ---------- barricades before the gate ----------
+  const wood = DGK.tri({ wall: 'planks', top: 'planks', wc: 0xd0a878, tc: 0xd0a878, mossy: 0.15, s: 0.8, ts: 0.8 }), sack = DGK.tri({ wall: 'dirt', top: 'dirt', wc: 0xf0e0bc, tc: 0xf0e0bc, mossy: 0, s: 1.3, ts: 1.3 });
+  const works = [null, grp(CITY, [0, 0, 0]), grp(CITY, [0, 0, 0]), grp(CITY, [0, 0, 0])], colls = [null, [], [], []]; let shown = 0;
+  const stakeG = (() => { const g = new THREE.CylinderGeometry(0.075, 0.1, 2.3, 7, 4); g.translate(0, 0.9, 0); const P = g.attributes.position; for (let i = 0; i < P.count; i++) if (P.getY(i) > 1.9) { P.setX(i, P.getX(i) * 0.08); P.setZ(i, P.getZ(i) * 0.08); P.setY(i, P.getY(i) + 0.15); } g.computeVertexNormals(); return g; })();
+  const sackG = (() => { const g = new THREE.BoxGeometry(0.7, 0.26, 0.4, 6, 3, 4), P = g.attributes.position, v = new V3(); for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); const e = new V3(v.x / 0.35, v.y / 0.13, v.z / 0.2), L = Math.max(1, e.length() / 1.18); P.setXYZ(i, v.x / L, v.y / L * (1 - 0.15 * Math.pow(Math.abs(v.x) / 0.35, 2)), v.z / L); } g.computeVertexNormals(); return g; })();
+  const put = (g, geo, mat, x, y, z, rx = 0, ry = 0, rz = 0) => DGK.put(g, geo, mat, x, y, z, rx, ry, rz);
+  // a line of crossed stakes, points outward (-z)
+  const spikes = (n, x0, z0, x1, z1) => { const L = Math.hypot(x1 - x0, z1 - z0), k = Math.round(L / 0.55), ry = Math.atan2(x1 - x0, z1 - z0); for (let i = 0; i <= k; i++) { const x = x0 + (x1 - x0) * i / k, z = z0 + (z1 - z0) * i / k, s = put(works[n], stakeG, wood, x, gy(x, z) - 0.15, z + 0.4); s.rotation.set(-0.75 - R() * 0.2, (R() - 0.5) * 0.4, 0); } const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, b = put(works[n], new THREE.CylinderGeometry(0.1, 0.11, L + 0.6, 8), wood, mx, gy(mx, mz) + 0.5, mz); b.rotation.set(PI / 2, 0, ry, 'YXZ'); b.rotation.set(PI / 2, ry, 0, 'YXZ'); for (let i = 0; i <= Math.ceil(L); i++) colls[n].push({ x: x0 + (x1 - x0) * i / Math.ceil(L), z: z0 + (z1 - z0) * i / Math.ceil(L), r: 0.55, h: 1.5 }); };
+  const bags = (n, cx, cz, len, rows) => { for (let r = 0; r < rows; r++) for (let i = 0; i < Math.round(len / 0.66) - r; i++) { const x = cx - len / 2 + 0.33 * r + i * 0.66 + 0.33, y = gy(cx, cz) + 0.12 + r * 0.23; put(works[n], sackG, sack, x, y, cz + (R() - 0.5) * 0.06, 0, (R() - 0.5) * 0.15, 0); } for (let i = 0; i <= len; i++) colls[n].push({ x: cx - len / 2 + i, z: cz, r: 0.5, h: 1.1 }); };
+  spikes(1, -9.5, -49, -4.6, -50.2); spikes(1, 4.6, -50.2, 9.5, -49); bags(1, -6.4, -44.6, 4, 3);
+  spikes(2, -16, -50.5, -10.8, -49.4); spikes(2, 10.8, -49.4, 16, -50.5); bags(2, 6.4, -44.6, 4, 4); spikes(2, -7.5, -57, -4, -58); spikes(2, 4, -58, 7.5, -57);
+  { const cart = grp(works[2], [-5.6, gy(-5.6, -53.4), -53.4]); cart.rotation.set(0, 0.35, 1.25, 'YXZ'); const bx = (w, h, d, x, y, z) => put(cart, new THREE.BoxGeometry(w, h, d), wood, x, y, z); bx(1.5, 0.1, 2.6, 0, 0.75, 0); for (const s of [-1, 1]) { bx(0.08, 0.5, 2.6, s * 0.72, 1.0, 0); for (const z of [-0.8, 0.8]) { put(cart, new THREE.TorusGeometry(0.5, 0.06, 6, 20), wood, s * 0.9, 0.5, z, 0, PI / 2); for (let i = 0; i < 4; i++) put(cart, new THREE.CylinderGeometry(0.025, 0.025, 0.96, 5), wood, s * 0.9, 0.5, z, i * PI / 4); } } colls[2].push({ x: -5.6, z: -53.4, r: 1.3 }); }
+  bags(3, -3.9, -47.4, 2.6, 4); bags(3, 3.9, -47.4, 2.6, 4); spikes(3, -12.5, -56.5, -9, -57.5); spikes(3, 9, -57.5, 12.5, -56.5);
+  for (const [n, x, z] of [[2, -3.2, -46], [2, 3.2, -46], [3, -11, -47], [3, 11, -47]]) { try { RLM.brazier(works[n], x, gy(x, z), z, 0xff8a30, 0.9, null); } catch (_) {} colls[n].push({ x, z, r: 0.35 }); }
+  for (const g of works) if (g) { g.visible = false; g.traverse(o => { o.userData.noOutline = true; }); }
+  function showWorks(n) { if (n === shown) return; for (let i = 1; i <= 3; i++) { const on = i <= n; works[i].visible = on; works[i].traverse(o => { if (o.isPointLight) o.visible = on; }); for (const c of colls[i]) { const k = CITY_COLL.indexOf(c); if (on && k < 0) CITY_COLL.push(c); if (!on && k >= 0) CITY_COLL.splice(k, 1); } } shown = n; }
+
+  // ---------- people on the road ----------
+  const PATH = [[7, -138], [4, -122], [0.5, -104], [0.5, -80], [0.5, -60], [0.3, -47], [0, -38], [0, -28]], LINES = ['They came up out of the ground at Harrowby. Out of the GROUND.', 'We left the cow. I keep thinking about the cow.', 'Is it true Brackenhold has walls? Real ones?', 'My brother stayed to bar the door. He said he would catch us up.', 'The sky was red before they came. It is red again.', 'Do not go east. There is nothing east any more.', 'You are the one who killed their captain, are you not? Then this is your doing. And thank you.', 'The little one has not spoken since the fire.'];
+  const folk = []; let fT = 4;
+  function band() { const n = 2 + Math.floor(R() * 3), s = R() < 0.5 ? 0 : 1; for (let i = 0; i < n; i++) { const look = lookFor(mulberry32(Math.floor(R() * 1e9)), { old: R() < 0.3, hat: R() < 0.4 ? 'hood' : null, apron: null }), B = buildPerson(look); CITY.add(B.root); B.root.userData.person = true; const n2 = { B, g: B.root, mode: 'walk', phase: R() * 6, mb: 1, seed: R() * 10, wait: 0, i: 1 + s, off: (R() - 0.5) * 2.2, spd: 1.05 + R() * 0.2, hunch: 0.12, lag: i * 1.7, line: pick(LINES) };
+      const p0 = PATH[s], p1 = PATH[s + 1], L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]); B.root.position.set(p0[0] - (p1[0] - p0[0]) / L * n2.lag, 0, p0[1] - (p1[1] - p0[1]) / L * n2.lag);
+      try { const cloth = new THREE.MeshStandardMaterial({ color: pick([0x6a5a44, 0x4a4a3a, 0x5a4438]), roughness: 1 }); cloth.name = 'rz'; const b = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 10), cloth); b.scale.set(1, 1.1, 0.85); b.position.set(0, 0.3, -0.22); B.spine.add(b); } catch (_) {}
+      n2.spot = { p: B.root.position, r: 1.7, can: () => B.root.visible && folk.includes(n2), label: () => 'Speak to the refugee', go: () => { n2.wait = 3; n2.face = true; toast('“' + n2.line + '”'); n2.line = pick(LINES); } }; CITY_SPOTS.push(n2.spot); folk.push(n2); } }
+  function gone(n) { const k = folk.indexOf(n); if (k >= 0) folk.splice(k, 1); const s = CITY_SPOTS.indexOf(n.spot); if (s >= 0) CITY_SPOTS.splice(s, 1); n.g.parent && n.g.parent.remove(n.g); }
+  function walkFolk(dt) { const t = performance.now() / 1000; for (const n of [...folk]) { const P = n.g.position, w = PATH[n.i]; if (!w) { gone(n); continue; } const near = Math.hypot(PL.pos.x - P.x, PL.pos.z - P.z); n.g.visible = near < 90;
+      const narrow = w[1] >= -60 ? 0.35 : 1, dx = w[0] + n.off * narrow - P.x, dz = w[1] + n.off * 0.5 * narrow - P.z, d = Math.hypot(dx, dz); if (n.wait > 0) { n.wait -= dt; n.mb = lerp(n.mb, 0, damp(6, dt)); if (near < 4) faceToward(n, PL.pos, dt, 5); } else { if (d < 0.8) n.i++; n.mb = lerp(n.mb, 1, damp(5, dt)); const sp = n.spd * n.mb; P.x += dx / (d || 1) * sp * dt; P.z += dz / (d || 1) * sp * dt; let y = Math.atan2(dx, dz) - n.g.rotation.y; y = Math.atan2(Math.sin(y), Math.cos(y)); n.g.rotation.y += y * damp(5, dt); n.phase += sp * dt * PI * 2 / 1.05; }
+      P.y = groundAt(P.x, P.z); if (n.g.visible) animPerson(n, dt, t); } }
+
+  // ---------- THE LAST SIEGE ----------
+  const WAVES = [
+    { say: 'The first of them come out of the smoke. Hold the gate!', L: ['gloamdead', 'gloamdead', 'hornkin', 'gloamdead', 'hornkin', 'gaunt', 'gaunt'] },
+    { say: 'Hounds! They have loosed the hounds!', L: ['hound', 'hound', 'imp', 'hound', 'imp', 'hornkin', 'hound'] },
+    { say: 'The ground shakes. Brutes, with the Ember Guard behind them.', L: ['brute', 'emberguard', 'hornkincaller', 'emberguard', 'hornkin', 'hornkin'] },
+    { say: 'A horn, close. The King\'s own Hand has come to knock.', L: ['hornkincaptain', 'emberguard', 'emberguard', 'hornkincaller', 'shade', 'hound', 'hound'], hand: true },
+  ];
+  const MARCH = [[2, -116], [0, -100], [0, -78], [0, -62], [0, -52], [0, -44]];
+  const HUD = document.createElement('div'); HUD.id = 'warHud'; HUD.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:7;pointer-events:none;display:none;font:14px Georgia,serif;letter-spacing:.06em;color:#ffd0b0;text-shadow:0 1px 3px #000;text-align:center;background:linear-gradient(90deg,transparent,rgba(40,8,4,.75) 20%,rgba(40,8,4,.75) 80%,transparent);padding:6px 60px;white-space:nowrap'; document.body.appendChild(HUD);
+  function bell() { try { if (AU.muted || !AU.ctx) return; const c = AU.ctx, t = c.currentTime; for (const [m, v] of [[1, 0.16], [2.02, 0.08], [2.76, 0.06], [4.1, 0.03]]) { const o = c.createOscillator(), g = c.createGain(); o.frequency.value = 196 * m; g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 3.2 / Math.sqrt(m)); o.connect(g).connect(c.destination); o.start(t); o.stop(t + 3.3); } } catch (_) {} }
+  const gate = () => window.SIEGE && SIEGE.ST && SIEGE.ST.g0;
+  function title(a, b) { try { titleEl.innerHTML = `<div class="at1">${a}</div><div class="at2">${b}</div>`; titleEl.classList.remove('show'); void titleEl.offsetWidth; titleEl.classList.add('show'); } catch (_) {} }
+  W8.start = function () { if (W8.siege) return; W8.siege = { w: -1, t: 0, rest: 18, foes: [], bell: 0, arrow: 0, gate: 1 }; const g = gate(); if (g && !g.ruined) { g.hp = g.max; } title('THE LAST SIEGE', 'Malzareth sends everything he has left'); toast('Every bell in Brackenhold is ringing. Get before the gate!'); news('war_siege_go', 'The bells rang the whole town to the wall. The Demon King\'s host was on the road.'); };
+  function wave() { const S = W8.siege, w = WAVES[++S.w]; toast('⚔ ' + w.say); S.foes = S.foes.filter(e => !e.dead); const [x0, z0] = MARCH[0];
+    w.L.forEach((k, i) => { try { const x = x0 + (i % 3) * 2.2 + R(), z = z0 + (Math.floor(i / 3) - 1) * 2.4, e = RLM.spawnR(k, x, z, { temp: true, respawn: 0 }); e.raid = e.siege = true; e.respawn = 0; e.sight = Math.max(e.sight || 0, 15); e.march = { pts: [[x, z]].concat(MARCH.slice(1).map(p => [p[0] + (R() - 0.5) * 4, p[1]])), i: 1, spd: 3 };
+        if (w.hand && i === 0) { e.name = 'Ruzgar, the King\'s Hand'; e.capt = true; e.maxHp = e.hp = 760; e.g.scale.multiplyScalar(1.2); S.hand = e; } S.foes.push(e); } catch (err) { console.error('siege spawn', k, err); } }); }
+  const arrows = [], aG = new THREE.CylinderGeometry(0.02, 0.02, 0.9, 5); aG.rotateX(PI / 2); const aM = new THREE.MeshBasicMaterial({ color: 0xd8c090 });
+  function shoot(e) { const s = pick([-5.4, -4.4, 4.4, 5.4]), m = new THREE.Mesh(aG, aM); m.userData.noOutline = true; m.position.set(s, 10.4, -41.6); CITY.add(m); arrows.push({ m, e, t: 0, p: m.position.clone() }); }
+  function drop(e) { const L = ENEMIES.city, i = L.indexOf(e); if (i >= 0) L.splice(i, 1); if (e.g && e.g.parent) e.g.parent.remove(e.g); for (const k of ['bar', 'lbl']) if (e[k]) { e[k].remove(); e[k] = null; } }
+  function finish(won) { const S = W8.siege, st = ST(); W8.siege = null; HUD.style.display = 'none'; for (const a of arrows) CITY.remove(a.m); arrows.length = 0; const left = S.foes.filter(e => !e.dead); setTimeout(() => S.foes.forEach(drop), won ? 45000 : 8000); for (const e of left) { e.march = { pts: MARCH.slice().reverse(), i: 1, spd: 3.4 }; e.aggro = false; }
+    if (won) { st.held = true; RAIDX.R().dom = 0; gainGold(400); try { if (window.RENOWN && RENOWN.add) RENOWN.add('watch', 60); } catch (_) {} title('THE GATE HELD', 'and Malzareth has no one left to send'); toast('It is over. Brackenhold gives you 400 gold it cannot spare, and means it. The Demon King sits alone below.'); news('war_held', '{P} stood in front of the gate the night the Demon King sent everything he had. The gate held.', { hero: true, imp: 6 }); [0, 900, 1800, 2700, 3600].forEach(t => setTimeout(bell, t)); try { GAME.flags.warHeld = true; } catch (_) {} }
+    else { st.again = 600; RAIDX.R().scorch.town = 900; RAIDX.R().dom = Math.min(100, RAIDX.R().dom + 20); title('THE GATE IS DOWN', 'Brackenhold burns'); toast('They are through. They burn what they can reach and go back down singing. They will be back, and so will you.'); news('war_lost', 'The gate came down. They burned half the street and went home laughing.', { imp: 6 }); } }
+  W8.finish = finish;
+  function siege(dt) { const S = W8.siege; S.t += dt; S.bell -= dt; if (S.bell <= 0 && (S.w < 0 || S.t < 40)) { S.bell = 2.6; if (AREA.name === 'city') bell(); }
+    if (PL.dead) S.fell = true; const alive = S.foes.filter(e => !e.dead), g = gate();
+    if (!alive.length) { if (S.w >= WAVES.length - 1) return finish(true); S.rest -= dt; if (S.rest <= 0) { S.rest = 12; wave(); } }
+    let at = 0; for (const e of alive) { const P = e.g.position, far = AREA.name !== 'city' || Math.hypot(PL.pos.x - P.x, PL.pos.z - P.z) > 105; if (far && e.march) { const m = RLM.marchStep(e, P, dt); if (m) { P.x += m[1] * m[0] * dt; P.z += m[2] * m[0] * dt; P.y = gy(P.x, P.z); } }
+      if (!e.march && !e.aggro && Math.hypot(P.x, P.z - GZ) > 9) e.march = { pts: [[P.x, P.z], [(R() - 0.5) * 4, -44.5]], i: 1, spd: 3 };
+      if (!e.aggro && Math.hypot(P.x, P.z - GZ) < 8) { at++; if (R() < dt * 1.5) try { RLM.puff(new V3((R() - 0.5) * 4, gy(0, -42) + 1 + R() * 2, -41.8), 0x8a7a64, 3, 1.6, 0.7, 0.6); } catch (_) {} } }
+    if (at && !guest()) { if (g && !g.ruined) { try { SIEGE.hurt(g, at * 5 * dt, { quiet: true }); } catch (_) { S.gate -= at * dt * 0.006; } if (g.ruined || g.hp <= 0) return finish(false); } else { S.gate -= at * dt * 0.006; if (S.gate <= 0) return finish(false); } }
+    // the watch on the gatehouse: arrows that wound but leave the killing to you
+    S.arrow -= dt; if (S.arrow <= 0 && AREA.name === 'city') { S.arrow = 0.8; const t = alive.filter(e => Math.hypot(e.g.position.x, e.g.position.z - GZ) < 34); if (t.length) shoot(pick(t)); }
+    const hp = g && !g.ruined ? g.hp / g.max : S.gate; HUD.style.display = AREA.name === 'city' && !(window.MENUS && MENUS.on) ? 'block' : 'none'; HUD.innerHTML = S.w < 0 ? `The host is on the road · <b>${Math.ceil(S.rest)}</b>` : `Wave ${S.w + 1} of ${WAVES.length} · <b>${alive.length}</b> ${alive.length ? 'left' : 'left, catch your breath'} · Gate ${Math.max(0, Math.round(hp * 100))}%`; }
+  function flyArrows(dt) { for (let i = arrows.length - 1; i >= 0; i--) { const a = arrows[i]; a.t += dt / 0.75; const e = a.e, q = e.g ? new V3(e.g.position.x, e.g.position.y + (e.h || 1.8) * 0.6, e.g.position.z) : a.p, k = Math.min(1, a.t), prev = a.m.position.clone(); a.m.position.lerpVectors(a.p, q, k); a.m.position.y += Math.sin(k * PI) * 1.6; if (a.m.position.distanceTo(prev) > 0.001) a.m.lookAt(a.m.position.clone().add(a.m.position.clone().sub(prev))); if (k >= 1) { if (!e.dead && !guest()) { e.hp = Math.max(1, e.hp - 5); try { RLM.puff(q, 0x8a1a14, 3, 1.2, 0.4, 0.4); } catch (_) {} } CITY.remove(a.m); arrows.splice(i, 1); } } }
+
+  // ---------- the clock ----------
+  let told = -1, call = 0;
+  const _w = worldTick; worldTick = function (dt) { _w(dt); try {
+      const s = stage(), st = ST(), city = AREA.name === 'city'; W8.red += (want() - W8.red) * Math.min(1, dt * (W8.siege ? 0.5 : 0.12)); if (told < 0 && want() > 0) W8.red = want(); if (told < 0) told = s;
+      showWorks(s);
+      if (s !== told) { if (s > told && s <= 3 && s > 0) { const L = ['', 'The sky over the vale has gone the colour of a wound. The Demon King knows your name now.', 'Smoke to the east. The roads are full of people walking toward Brackenhold\'s walls.', 'All three generals are dead. Everything Malzareth has left is coming for Brackenhold\'s gate. Be there.'][s]; setTimeout(() => toast(L), 6000); news('war_stage_' + s, ['', 'The sky turned red over the vale the day {P} killed one of the Demon King\'s generals.', 'Harrowby is empty. Everyone who could walk is on the road to Brackenhold.', 'The last of the Demon King\'s generals is dead, and the watch says his whole host is coming here.'][s]); } told = s; }
+      if (city) { if (s > 0 && !W8.siege) { fT -= dt; if (fT <= 0) { fT = [0, 75, 45, 30][s] * (0.7 + R() * 0.6); if (folk.length < 10 && Math.hypot(PL.pos.x, PL.pos.z + 80) < 170) band(); } } if (folk.length) walkFolk(dt); flyArrows(dt); }
+      if (W8.siege) { siege(dt); return; }
+      { const r = rsg(); if (r) { HUD.style.display = city && !(window.MENUS && MENUS.on) ? 'block' : 'none'; HUD.textContent = r.w < 0 ? `The host is on the road · ${r.rest}` : `Wave ${r.w + 1} of ${WAVES.length} · ${r.left} left · Gate ${r.g}%`; W8.rs = true; } else if (W8.rs) { W8.rs = false; HUD.style.display = 'none'; } }
+      if (s === 3 && !st.held && !guest()) { if (st.again > 0) st.again -= dt; else if (city && !DLG.open && !(window.MENUS && MENUS.on) && !RLM.RAID()) { const d = Math.hypot(PL.pos.x, PL.pos.z - GZ); call -= dt; if (d < 85) W8.start(); else if (call <= 0) { call = 200; bell(); toast('Far off, every bell in Brackenhold is ringing. The last siege is coming to its gate, and it is waiting for you.'); } } }
+    } catch (e) { if (!W8.err) { W8.err = e; console.error('war', e); } } };
+  W8.folk = folk; W8.band = band; W8.works = works;
+} catch (e) { console.error('war', e); } })();
 // ================= LOOP =================
 preset('iron'); setEquip('cape', 'on'); townInit(); setArea('city', 'gate');
 const sDmg = document.getElementById('sDmg'), sHits = document.getElementById('sHits'), sDps = document.getElementById('sDps'), sBest = document.getElementById('sBest');
