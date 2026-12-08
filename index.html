@@ -10850,6 +10850,8 @@ $('inv').addEventListener('contextmenu', e => e.preventDefault());
   const MATS = {
     log: ['Oak Log', 'log', 2.0, 'A length of seasoned oak from the Brackenvale woods.', 1],
     pinelog: ['Pine Log', 'pinelog', 1.8, 'Straight, resinous pine. Splits clean.', 1],
+    stick: ['Fallen Branch', 't_stick', 0.4, 'A dry branch, picked up off the ground. A handle, a spit, or a fire.', 0],
+    vine: ['Tough Vine', 't_vine', 0.1, 'A length of creeper, strong enough to lash a stone to a stick.', 0],
     resin: ['Pine Resin', 'resin', 0.1, 'Amber sap scraped from a felled pine. Tanners pay for it.', 2],
     plank: ['Planks', 'plank', 1.0, 'Sawn and planed boards, ready for a grip or a shield.', 1],
     fstone: ['Fieldstone', 'fstone', 1.5, 'Grey Brackenvale stone. Hones a fine edge once shaped.', 0],
@@ -10936,8 +10938,8 @@ $('inv').addEventListener('contextmenu', e => e.preventDefault());
     { id: 'linen', tab: 'refine', out: 'linen', need: { flax: 3 }, lv: 1, xp: 3 },
     { id: 'wcloth', tab: 'refine', out: 'wcloth', need: { wool: 2 }, lv: 1, xp: 3 },
     { id: 'whet', tab: 'refine', out: 'stone', need: { fstone: 2 }, lv: 1, xp: 2 },
-    { id: 'potion', tab: 'provision', out: 'potion', need: { herb: 2, berry: 1 }, lv: 1, xp: 4 },
-    { id: 'potion2', tab: 'provision', out: 'potion', n: 2, need: { herb: 2, shroom: 1 }, lv: 2, xp: 6, name: 'Health Potion ×2 (glowcap)' },
+    { id: 'potion', tab: 'provision', out: 'potion', tool: 'pot', need: { herb: 2, berry: 1 }, lv: 1, xp: 4 },
+    { id: 'potion2', tab: 'provision', out: 'potion', tool: 'pot', n: 2, need: { herb: 2, shroom: 1 }, lv: 2, xp: 6, name: 'Health Potion ×2 (glowcap)' },
     { id: 'bread', tab: 'provision', out: 'bread', need: { wheat: 3 }, lv: 1, xp: 2 },
     { id: 'trout', tab: 'provision', out: 'trout', need: { fish: 1, coal: 1 }, lv: 1, xp: 2 },
     // weapons (main hand)
@@ -11092,30 +11094,32 @@ $('inv').addEventListener('contextmenu', e => e.preventDefault());
 
   // ---------- harvesting ----------
   const NODES = [], KIND = {
-    tree: { verb: 'Chop', name: 'Oak', sk: 'wood', t: 2.6, swing: true, back: 150 },
-    pine: { verb: 'Chop', name: 'Pine', sk: 'wood', t: 2.8, swing: true, back: 150 },
-    rock: { verb: 'Break', name: 'Boulder', sk: 'mine', t: 2.4, swing: true, back: 200 },
-    v_cu: { verb: 'Mine', name: 'Copper Vein', sk: 'mine', t: 2.8, swing: true, back: 220, lv: 1 },
-    v_coal: { verb: 'Mine', name: 'Coal Seam', sk: 'mine', t: 2.6, swing: true, back: 200, lv: 1 },
-    v_fe: { verb: 'Mine', name: 'Iron Vein', sk: 'mine', t: 3.0, swing: true, back: 240, lv: 2 },
-    v_ag: { verb: 'Mine', name: 'Silver Vein', sk: 'mine', t: 3.4, swing: true, back: 300, lv: 4 },
+    tree: { verb: 'Chop', name: 'Oak', tool: 'axe', sk: 'wood', t: 2.6, swing: true, back: 150 },
+    pine: { verb: 'Chop', name: 'Pine', tool: 'axe', sk: 'wood', t: 2.8, swing: true, back: 150 },
+    rock: { verb: 'Break', name: 'Boulder', tool: 'pick', sk: 'mine', t: 2.4, swing: true, back: 200 },
+    v_cu: { verb: 'Mine', name: 'Copper Vein', tool: 'pick', sk: 'mine', t: 2.8, swing: true, back: 220, lv: 1 },
+    v_coal: { verb: 'Mine', name: 'Coal Seam', tool: 'pick', sk: 'mine', t: 2.6, swing: true, back: 200, lv: 1 },
+    v_fe: { verb: 'Mine', name: 'Iron Vein', tool: 'pick', sk: 'mine', t: 3.0, swing: true, back: 240, lv: 2 },
+    v_ag: { verb: 'Mine', name: 'Silver Vein', tool: 'pick', sk: 'mine', t: 3.4, swing: true, back: 300, lv: 4 },
     herb: { verb: 'Gather', name: 'Emberleaf', sk: 'forage', t: 1.3, crouch: true, back: 90 },
     berry: { verb: 'Pick', name: 'Bramble Bush', sk: 'forage', t: 1.2, back: 120 },
     shroom: { verb: 'Gather', name: 'Glowcaps', sk: 'forage', t: 1.3, crouch: true, back: 140, lv: 2 },
-    flax: { verb: 'Harvest', name: 'Flax', sk: 'forage', t: 1.0, crouch: true, back: 100 },
-    wheat: { verb: 'Harvest', name: 'Wheat', sk: 'forage', t: 1.0, crouch: true, back: 100 },
-    sheep: { verb: 'Shear', name: 'Sheep', sk: 'forage', t: 1.8, crouch: true, back: 90 },
-    clay: { verb: 'Dig', name: 'Clay Bank', sk: 'mine', t: 1.8, crouch: true, back: 80 },
-    fish: { verb: 'Fish', name: 'the Greywater', sk: 'fish', t: 4.2, back: 0 },
+    flax: { verb: 'Harvest', name: 'Flax', tool: 'sickle', sk: 'forage', t: 1.0, crouch: true, back: 100 },
+    wheat: { verb: 'Harvest', name: 'Wheat', tool: 'sickle', sk: 'forage', t: 1.0, crouch: true, back: 100 },
+    sheep: { verb: 'Shear', name: 'Sheep', tool: 'shears', sk: 'forage', t: 1.8, crouch: true, back: 90 },
+    clay: { verb: 'Dig', name: 'Clay Bank', tool: 'spade', sk: 'mine', t: 2.2, back: 80 },
+    fish: { verb: 'Fish', name: 'the Greywater', tool: 'rod', sk: 'fish', t: 4.2, back: 0 },
+    stick: { verb: 'Gather', name: 'Fallen Branches', sk: 'forage', t: 0.9, crouch: true, back: 70 },
+    pebble: { verb: 'Gather', name: 'Loose Stones', sk: 'forage', t: 0.9, crouch: true, back: 70 },
   };
   const yields = {
-    tree: s => [['log', 1 + (rnd() < 0.4 + s * 0.06 ? 1 : 0)]], pine: s => [['pinelog', 1 + (rnd() < 0.35 + s * 0.06 ? 1 : 0)], ...(rnd() < 0.45 ? [['resin', 1]] : [])],
+    tree: s => [['log', 1 + (rnd() < 0.4 + s * 0.06 ? 1 : 0)], ['stick', 1]], pine: s => [['pinelog', 1 + (rnd() < 0.35 + s * 0.06 ? 1 : 0)], ...(rnd() < 0.45 ? [['resin', 1]] : [])],
     rock: (s, n) => { const o = [['fstone', 1 + (rnd() < 0.5 ? 1 : 0)]]; if (rnd() < 0.35) o.push(['ore_cu', 1]); if (rnd() < (n.nearHill ? 0.3 : 0.1)) o.push(['ore_fe', 1]); if (rnd() < 0.15) o.push(['coal', 1]); return o; },
     v_cu: s => [['ore_cu', 2 + (rnd() < s * 0.1 ? 1 : 0)]], v_coal: s => [['coal', 2 + (rnd() < 0.3 + s * 0.08 ? 1 : 0)]], v_fe: s => [['ore_fe', 2 + (rnd() < s * 0.08 ? 1 : 0)]], v_ag: s => [['ore_ag', 1 + (rnd() < 0.3 + s * 0.06 ? 1 : 0)]],
     herb: s => [['herb', 1 + (rnd() < 0.4 + s * 0.06 ? 1 : 0)]], berry: () => [['berry', 2 + (rnd() < 0.5 ? 1 : 0)]], shroom: s => [['shroom', 1 + (rnd() < 0.3 + s * 0.06 ? 1 : 0)]],
-    flax: () => [['flax', 2]], wheat: () => [['wheat', 2]], sheep: () => [['wool', 2 + (rnd() < 0.3 ? 1 : 0)]], clay: () => [['clay', 1 + (rnd() < 0.5 ? 1 : 0)]], fish: () => [['fish', 1]],
+    flax: () => [['flax', 2]], wheat: () => [['wheat', 2]], sheep: () => [['wool', 2 + (rnd() < 0.3 ? 1 : 0)]], clay: () => [['clay', 1 + (rnd() < 0.5 ? 1 : 0)]], fish: () => [['fish', 1]], stick: () => [['stick', 2], ['vine', 1]], pebble: () => [['fstone', 2]],
   };
-  const XPK = { tree: 6, pine: 6, rock: 5, v_cu: 8, v_coal: 7, v_fe: 10, v_ag: 16, herb: 4, berry: 3, shroom: 6, flax: 3, wheat: 3, sheep: 4, clay: 4, fish: 7 };
+  const XPK = { tree: 6, pine: 6, rock: 5, v_cu: 8, v_coal: 7, v_fe: 10, v_ag: 16, herb: 4, berry: 3, shroom: 6, flax: 3, wheat: 3, sheep: 4, clay: 4, fish: 7, stick: 1, pebble: 1 };
   const chanMul = k => Math.max(0.45, 1 - (PROG.sk[k].lv - 1) * 0.06) * Math.max(0.7, 1 - PROG.sp.grit * 0.01);
   const fishChance = () => Math.min(0.95, 0.5 + PROG.sk.fish.lv * 0.06);
   const _m4 = new THREE.Matrix4(), _p = new V3(), _q = new Q(), _s = new V3(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -11179,7 +11183,7 @@ $('inv').addEventListener('contextmenu', e => e.preventDefault());
       list.forEach(([x, y, z, s], i) => { const M0 = new THREE.Matrix4().compose(new V3(x, y, z), new Q().setFromAxisAngle(new V3(0, 1, 0), rnd() * 6.28), new V3(s, s, s)); IM.setMatrixAt(i, M0);
         addNode({ area, kind, x, z, r: 1.3, hide() { IM.setMatrixAt(i, ZERO); IM.instanceMatrix.needsUpdate = true; }, show() { IM.setMatrixAt(i, M0); IM.instanceMatrix.needsUpdate = true; } }); });
       IM.instanceMatrix.needsUpdate = true; parent.add(IM); return IM; }
-    const near = (n, d0, d1) => { const out = []; for (let t = 0; t < n * 12 && out.length < n; t++) { const tr = WILD.trees[Math.floor(rnd() * WILD.trees.length)], a = rnd() * 6.28, d = d0 + rnd() * (d1 - d0), x = tr[0] + Math.cos(a) * d, z = tr[1] + Math.sin(a) * d;
+    const near = (n, d0, d1, T = WILD.trees) => { const out = []; for (let t = 0; t < n * 12 && out.length < n; t++) { const tr = T[Math.floor(rnd() * T.length)], a = rnd() * 6.28, d = d0 + rnd() * (d1 - d0), x = tr[0] + Math.cos(a) * d, z = tr[1] + Math.sin(a) * d;
       if (!WILD.clear(x, z, 0) || slopeAt(x, z) > 0.45 || CITY_COLL.some(c => Math.hypot(c.x - x, c.z - z) < (c.r || 0.5) + 0.6) || out.some(o => Math.hypot(o[0] - x, o[2] - z) < 6)) continue; out.push([x, WH(x, z) - 0.02, z, 0.9 + rnd() * 0.4]); } return out; };
     plants('herb', merged(herbParts), plantM, near(70, 2, 4.5).map(h => (h[3] *= 1.8, h)), CITY, 'city');
     { // bramble bushes: leaf-card crowns like the trees, with berries dotted over them
@@ -11193,7 +11197,16 @@ $('inv').addEventListener('contextmenu', e => e.preventDefault());
       LIM.instanceMatrix.needsUpdate = BIM.instanceMatrix.needsUpdate = true; if (LIM.instanceColor) LIM.instanceColor.needsUpdate = true; }
     const sh = []; for (const [cx, cz, cr] of ch) for (let k = 0; k < 4; k++) { for (let t = 0; t < 40; t++) { const a = rnd() * 6.28, d = cr - 1 - rnd() * 1.5, x = cx + Math.cos(a) * d, z = cz + Math.sin(a) * d; if (!caveInside(x, z, 0.6) || sh.some(o => Math.hypot(o[0] - x, o[2] - z) < 3) || NODES.some(n => n.area === 'cave' && Math.hypot(n.x - x, n.z - z) < 2)) continue; sh.push([x, 0, z, 1 + rnd() * 0.5]); break; } }
     plants('shroom', merged(shroomParts), shroomM, sh, CAVE.G, 'cave');
+    // fallen branches and loose stones, for a first tool
+    { const br = [], pb = [], home = WILD.trees.filter(t => Math.hypot(t[0], t[1]) < 190); for (let i = 0; i < 5; i++) { const a = i * 0.75 - 1.4; br.push([CYL, [Math.sin(i * 2.1) * 0.12, 0.05 + i * 0.012, Math.cos(i * 1.7) * 0.12], [0.024 - i * 0.002, 0.75 - i * 0.07, 0.024 - i * 0.002], [Math.PI / 2, 0, a], i % 2 ? 0x5a4028 : 0x6e5236]); } for (let i = 0; i < 5; i++) br.push([LEAF, [Math.cos(i * 1.3) * 0.2, 0.09, Math.sin(i * 1.3) * 0.2], [0.06, 0.012, 0.035], [0, i, 0.2], 0x4e7a34]);
+      for (let i = 0; i < 5; i++) pb.push([BALL, [Math.cos(i * 1.4) * 0.16 * (i ? 1 : 0), 0.05, Math.sin(i * 1.4) * 0.16 * (i ? 1 : 0)], [0.1 + (i % 2) * 0.03, 0.075, 0.09], [0, i, 0], i % 2 ? 0x7c7a74 : 0x929088]);
+      plants('stick', merged(br), plantM, near(160, 1.6, 4.6, home).concat(near(240, 1.6, 4.6)), CITY, 'city'); plants('pebble', merged(pb), plantM, near(110, 1.6, 4.6, home).concat(near(160, 1.6, 4.6)), CITY, 'city'); }
     // the farm's crops
+    { const wh = [], fx = [], J = i => (Math.sin(i * 127.1) * 43758.5) % 1; // stalks in place of the old blocks
+      for (let i = 0; i < 26; i++) { const x = J(i) * 0.3, z = J(i + 50) * 0.3, h = 0.62 + J(i + 90) * 0.1, tx = J(i + 7) * 0.2, tz = J(i + 21) * 0.2, ex = x - tz * h, ez = z + tx * h;
+        wh.push([CONE, [x - tz * h / 2, h / 2, z + tx * h / 2], [0.012, h, 0.012], [tx, 0, tz], i % 3 ? 0xb89a4a : 0xa08840], [BALL, [ex, h + 0.05, ez], [0.022, 0.085, 0.022], [tx * 2, 0, tz * 2], i % 2 ? 0xd8b04c : 0xc89a3c]); if (i % 3 === 0) wh.push([LEAF, [x, 0.28, z], [0.14, 0.006, 0.016], [0, i, 0.6], 0x9a9444]);
+        fx.push([CONE, [x - tz * h / 2, h / 2, z + tx * h / 2], [0.01, h, 0.01], [tx, 0, tz], i % 3 ? 0x6a9448 : 0x5a843c]); if (i % 2) fx.push([BALL, [ex, h, ez], [0.032, 0.02, 0.032], null, i % 4 === 1 ? 0x6a8ae0 : 0x7f9cec]); else fx.push([LEAF, [x, 0.34, z], [0.08, 0.006, 0.014], [0, i, 0.7], 0x6f9a4c]); }
+      const G = { wheat: merged(wh), flax: merged(fx) }; WILD.crops.forEach((c, i) => { if (!G[c.kind]) return; c.m.geometry = G[c.kind]; c.m.material = plantM; c.m.clear(); c.m.position.y = -0.02; c.m.rotation.y = i * 1.7; c.m.userData.noOutline = true; }); }
     for (const c of WILD.crops) addNode({ area: 'city', kind: c.kind, x: c.x, z: c.z, r: 0.95, hide() { c.m.visible = false; }, show() { c.m.visible = true; } });
     // sheep (they wander, so their node follows them)
     for (const sp of WILD.sheep) { const body = sp.g.children[0]; addNode({ area: 'city', kind: 'sheep', get x() { return sp.g.position.x; }, get z() { return sp.g.position.z; }, r: 1.4,
@@ -11226,7 +11239,8 @@ $('inv').addEventListener('contextmenu', e => e.preventDefault());
   function startHarvest(n) {
     const K0 = KIND[n.kind], s = PROG.sk[K0.sk];
     if (K0.lv && s.lv < K0.lv) { sys(`Your ${SKN[K0.sk]} is too low.`, `${K0.name} needs ${SKN[K0.sk]} ${K0.lv}. (You: ${s.lv})`, 'red'); return; }
-    if (CH) return; CH = { n, t: 0, T: K0.t * chanMul(K0.sk), sw: 0.25, p0: PL.pos.clone() }; if (K0.crouch && !PL.air) { CH.crouch = true; PL.crouch = true; }
+    const tl = K0.tool && window.TOOLS ? TOOLS.tier(K0.tool) : 0; if (tl < 0) { sys(`You need ${TOOLS.a(K0.tool)}.`, 'Open your inventory and choose CRAFT & COOK.', 'red'); return; }
+    if (CH) return; CH = { n, t: 0, T: K0.t * chanMul(K0.sk) * (tl > 0 ? 0.67 : 1), sw: 0.47, p0: PL.pos.clone() }; if (K0.crouch && !PL.air) { CH.crouch = true; PL.crouch = true; }
     chT.textContent = (n.kind === 'fish' ? 'Fishing' : K0.verb + 'ing ' + K0.name).replace('Chopping', 'Chopping').replace('Breaking', 'Breaking') + '…'; chEl.style.display = 'block';
   }
   function stopHarvest() { if (!CH) return; if (CH.crouch) PL.crouch = false; CH = null; chEl.style.display = 'none'; }
@@ -11235,7 +11249,7 @@ $('inv').addEventListener('contextmenu', e => e.preventDefault());
     if (K.KeyW || K.KeyA || K.KeyS || K.KeyD || PL.air || PL.dead || DLG.open || AREA.name !== n.area || PL.pos.distanceTo(CH.p0) > 2.5) return stopHarvest();
     const dx = n.x - PL.pos.x, dz = n.z - PL.pos.z; PL.yaw = Math.atan2(dx, dz);
     CH.t += dt; chI.style.width = Math.min(100, CH.t / CH.T * 100) + '%';
-    if (K0.swing) { CH.sw -= dt; if (CH.sw <= 0) { CH.sw = 0.8; startAttack('light'); setTimeout(() => { if (CH) { (n.kind === 'tree' || n.kind === 'pine') ? thud(160, 0.1, 0.16) : (clang(false), spawnSparks && AREA.name === 'city' && spawnSparks(new V3(n.x - dx * 0.25, groundAt(n.x, n.z) + 0.6, n.z - dz * 0.25), 5)); } }, 330); } }
+    if (K0.swing) { CH.sw -= dt; if (CH.sw <= 0) { CH.sw = 0.85; {  { (n.kind === 'tree' || n.kind === 'pine') ? thud(160, 0.1, 0.16) : (clang(false), spawnSparks && AREA.name === 'city' && spawnSparks(new V3(n.x - dx * 0.25, groundAt(n.x, n.z) + 0.6, n.z - dz * 0.25), 5)); } } } }
     else if (Math.random() < dt * 3) tone(2400 + Math.random() * 1200, 0.05, 'triangle', 0.008);
     if (CH.t >= CH.T) finishHarvest();
   }
@@ -11255,8 +11269,8 @@ $('inv').addEventListener('contextmenu', e => e.preventDefault());
     if (travelling || DLG.open || INV.open || UI.stat || UI.work || CH) { if (CH) { INTERACT = null; promptEl.classList.remove('show'); } return; }
     let best = null, bd = 0; for (const n of NODES) { if (n.down || n.area !== AREA.name) continue; const d = Math.hypot(PL.pos.x - n.x, PL.pos.z - n.z) - n.r; if (d < bd) { bd = d; best = n; } }
     if (!best || INTERACT) return;
-    const K0 = KIND[best.kind], s = PROG.sk[K0.sk], lock = K0.lv && s.lv < K0.lv;
-    INTERACT = { label: nodeLabel(best), sub: lock ? `Needs ${SKN[K0.sk]} ${K0.lv} (you: ${s.lv})` : `${SKN[K0.sk]} ${s.lv}`, go: () => startHarvest(best) };
+    const K0 = KIND[best.kind], s = PROG.sk[K0.sk], noT = !!K0.tool && !!window.TOOLS && !TOOLS.has(K0.tool), lock = noT || (K0.lv && s.lv < K0.lv);
+    INTERACT = { label: nodeLabel(best), sub: noT ? `Needs ${TOOLS.a(K0.tool)}` : lock ? `Needs ${SKN[K0.sk]} ${K0.lv} (you: ${s.lv})` : `${SKN[K0.sk]} ${s.lv}`, go: () => startHarvest(best) };
     promptEl.classList.add('show'); promptEl.innerHTML = `<kbd>E</kbd>${INTERACT.label}<small${lock ? ' style="color:#e07a6a"' : ''}>${INTERACT.sub}</small>`;
   }
   function respawn() { const t = nowS(); for (const n of NODES) if (n.down && t > n.until && (AREA.name !== n.area || Math.hypot(PL.pos.x - n.x, PL.pos.z - n.z) > 22)) { n.down = false; n.show && n.show(n); } }
@@ -11331,11 +11345,11 @@ $('inv').addEventListener('contextmenu', e => e.preventDefault());
   for (const id of ['pwS', 'pwW']) $q(id).addEventListener('mousedown', e => { if (e.target.id === id) closeUI(); });
 
   // ---------- WORKSHOP window (the Hale forge) ----------
-  const WT = [['refine', 'REFINE'], ['weapon', 'WEAPONS'], ['armour', 'ARMOUR'], ['provision', 'PROVISIONS'], ['repair', 'REPAIR'], ['sell', 'SELL']];
+  const WT = [['refine', 'REFINE'], ['weapon', 'WEAPONS'], ['armour', 'ARMOUR'], ['tools', 'TOOLS'], ['provision', 'PROVISIONS'], ['repair', 'REPAIR'], ['sell', 'SELL']];
   $q('wkTabs').innerHTML = WT.map(([k, l]) => `<button data-t="${k}">${l}</button>`).join('');
   $q('wkTabs').onclick = e => { const t = e.target.dataset && e.target.dataset.t; if (!t || MG.on) return; UI.wtab = t; UI.wsel = null; renderWork(); };
   const have = id => { const it = ITEMS.find(i => i.id === id); return it ? it.count || 0 : 0; };
-  const canMake = r => Object.entries(r.need).every(([id, n]) => have(id) >= n);
+  const canMake = r => Object.entries(r.need).every(([id, n]) => have(id) >= n) && (!r.tool || !window.TOOLS || TOOLS.has(r.tool));
   const known = r => !r.bp || PROG.bp[r.bp];
   function rowsFor(tab) {
     if (tab === 'repair') return ITEMS.filter(it => it.crafted && it.dur < it.durMax).map(it => ({ it }));
@@ -11349,7 +11363,7 @@ $('inv').addEventListener('contextmenu', e => e.preventDefault());
     const rows = rowsFor(UI.wtab);
     if (!UI.wsel && rows.length) UI.wsel = rows[0].r ? rows[0].r.id : rows[0].it.id;
     $q('wkList').innerHTML = rows.length ? rows.map(({ r, it }) => {
-      if (r) { const lock = s.lv < r.lv; return `<div class="prow ${UI.wsel === r.id ? 'sel' : ''} ${lock ? 'lock' : ''}" data-k="${r.id}"><div class="ic">${svg(rIcon(r), r)}</div><div class="t"><b>${rname(r)}${r.n > 1 ? ' ×' + r.n : ''}</b><small>${lock ? 'Needs Smithing ' + r.lv : r.slot ? (r.atk ? `Attack ${r.atk[0]}–${r.atk[1]}` : r.block ? `Block ${r.block}` : `Armour ${r.armor}`) + (r.rl > 1 ? ` · Lv ${r.rl}` : '') : 'Refined material'}</small></div><span class="ok ${!lock && canMake(r) ? 'y' : ''}"></span></div>`; }
+      if (r) { const lock = s.lv < r.lv; return `<div class="prow ${UI.wsel === r.id ? 'sel' : ''} ${lock ? 'lock' : ''}" data-k="${r.id}"><div class="ic">${svg(rIcon(r), r)}</div><div class="t"><b>${rname(r)}${r.n > 1 ? ' ×' + r.n : ''}</b><small>${lock ? 'Needs Smithing ' + r.lv : r.slot ? (r.atk ? `Attack ${r.atk[0]}–${r.atk[1]}` : r.block ? `Block ${r.block}` : `Armour ${r.armor}`) + (r.rl > 1 ? ` · Lv ${r.rl}` : '') : r.tab === 'tools' ? 'Tool' : 'Refined material'}</small></div><span class="ok ${!lock && canMake(r) ? 'y' : ''}"></span></div>`; }
       return `<div class="prow ${UI.wsel === it.id ? 'sel' : ''}" data-k="${it.id}"><div class="ic">${svg(it.icon, it)}</div><div class="t"><b style="color:${gcol(it)}">${it.name}</b><small>${UI.wtab === 'repair' ? `Durability ${it.dur} / ${it.durMax}` : UI.wtab === 'sell' && window.TSENSE ? `${it.crafted ? GR[it.grade].n : '×' + (it.count == null ? 1 : it.count)} · ${TSENSE.quote(it, FORGE.smith).each}g each` : it.crafted ? `${GR[it.grade].n} · ${it.val}g` : `×${it.count} · ${valOf(it.id)}g each`}</small></div></div>`;
     }).join('') : `<div style="padding:20px;color:#666;font-size:13px">${UI.wtab === 'repair' ? 'Nothing needs mending.' : UI.wtab === 'sell' ? 'Nothing to sell. Garrick buys smithwork and raw materials.' : 'No blueprints yet.'}</div>`;
     const sel = rows.find(x => (x.r ? x.r.id : x.it.id) === UI.wsel);
@@ -11357,9 +11371,9 @@ $('inv').addEventListener('contextmenu', e => e.preventDefault());
     if (sel.r) {
       const r = sel.r, lock = s.lv < r.lv, ok = !lock && canMake(r), gear = !!r.slot;
       const st = gear ? [r.atk ? `Attack <b>${r.atk[0]}–${r.atk[1]}</b>` : '', r.block ? `Block <b>${r.block}</b>` : '', r.armor ? `Armour <b>${r.armor}</b>` : '', `Durability <b>${r.dur}</b>`, `Weight <b>${r.wt}</b>`, r.rl > 1 ? `Requires level <b>${r.rl}</b>` : ''].filter(Boolean).map(t => `<span>${t}</span>`).join('') : '';
-      $q('wkDet').innerHTML = `<div class="big">${svg(rIcon(r), r)}</div><h3>${rname(r)}${r.n > 1 ? ' ×' + r.n : ''}</h3><div class="ty">${gear ? 'BLUEPRINT · BASE STATS BEFORE GRADE' : r.tab === 'provision' ? 'PROVISIONS' : 'REFINING'}${r.bp ? ' · SPECIAL' : ''}</div>
+      $q('wkDet').innerHTML = `<div class="big">${svg(rIcon(r), r)}</div><h3>${rname(r)}${r.n > 1 ? ' ×' + r.n : ''}</h3><div class="ty">${gear ? 'BLUEPRINT · BASE STATS BEFORE GRADE' : r.tab === 'provision' ? 'PROVISIONS' : r.tab === 'tools' ? 'TOOL' : 'REFINING'}${r.bp ? ' · SPECIAL' : ''}</div>
         <p>${r.desc || (XITEMS[r.out] || ITEMS.find(i => i.id === r.out) || {}).desc || ''}</p>${st ? `<div class="kv">${st}</div>` : ''}
-        <div class="shead">MATERIALS</div><div class="mats">${Object.entries(r.need).map(([id, n]) => { const h = have(id), it = itemOf(id); return `<div class="mat">${svg(it ? it.icon : 'stone', it)}<span>${itemName(id)}</span><span class="q ${h < n ? 'no' : ''}">${h} / ${n}</span></div>`; }).join('')}</div>
+        <div class="shead">MATERIALS</div><div class="mats">${Object.entries(r.need).map(([id, n]) => { const h = have(id), it = itemOf(id); return `<div class="mat">${svg(it ? it.icon : 'stone', it)}<span>${itemName(id)}</span><span class="q ${h < n ? 'no' : ''}">${h} / ${n}</span></div>`; }).join('')}${r.tool && window.TOOLS ? `<div class="mat">${svg('t_' + r.tool + '0', null)}<span>Pot (not used up)</span><span class="q ${TOOLS.has(r.tool) ? '' : 'no'}">${TOOLS.has(r.tool) ? 1 : 0} / 1</span></div>` : ''}</div>
         ${gear ? `<p style="font-size:12px;color:#777">The grade (Common, Uncommon, Rare, Epic, Legendary, Mythic) is decided at the anvil: your strikes, Smithing level, Dexterity and Craft Sense. Higher grades raise every stat and add bonus options.</p>` : ''}
         <div class="acts">${lock ? `<button class="pbtn" disabled>NEEDS SMITHING ${r.lv}</button>` : gear ? `<button class="pbtn go" id="wkGo" ${ok ? '' : 'disabled'}>FORGE</button>` : `<button class="pbtn go" id="wkGo" ${ok ? '' : 'disabled'}>MAKE ×1</button><button class="pbtn" id="wkAll" ${ok ? '' : 'disabled'}>MAKE ALL</button>`}</div>`;
       const go = $q('wkGo'); if (go) go.onclick = () => gear ? startForge(r) : refine(r, 1); const all = $q('wkAll'); if (all) all.onclick = () => refine(r, 99);
@@ -11470,7 +11484,7 @@ $('inv').addEventListener('contextmenu', e => e.preventDefault());
   useItem = function (it) { if (it && (it.id === 'berry' || it.id === 'trout') && it.count > 0) { it.count--; healPlayer(it.id === 'trout' ? 45 : 12); addBuff('food', it.id === 'trout' ? 'Smoked trout: +10% damage' : 'Sweet berries: +4% damage', it.id === 'trout' ? 0.1 : 0.04, it.id === 'trout' ? 180 : 60); invRender(); return; } return _use(it); };
 
   buildNodes(); hud();
-  window.PROGX = { cap: () => 40 + stat('str') * 6, ITEMS, PROG, NODES, RCP, GR, crit: critT, onHit, onKill, mitigate, dmgText: () => atkRange().join('–'), armor: armorT, block: blockT, props, gcol, gname, equipWeapon, unequipWeapon, refresh, gainXP, skillXP, openUI, closeUI, finishForge, startHarvest, MG, UI, checkTitles, stat, KIND, yields };
+  window.PROGX = { cap: () => 40 + stat('str') * 6, ITEMS, PROG, NODES, RCP, GR, crit: critT, onHit, onKill, mitigate, dmgText: () => atkRange().join('–'), armor: armorT, block: blockT, props, gcol, gname, equipWeapon, unequipWeapon, refresh, gainXP, skillXP, openUI, closeUI, finishForge, startHarvest, ch: () => CH && CH.n, MG, UI, checkTitles, stat, KIND, yields };
 })();
 
 // ================= SAVE: progress kept in this browser (localStorage), autosaved =================
@@ -14601,7 +14615,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     if (m.bar) { m.bar.remove(); m.bar = null; }
     if (m.eyes) m.eyes.visible = false;
     if (!quiet && m.T.onDeath) { try { m.T.onDeath(m); } catch (err) { console.error(err); } }
-    if (!quiet) { SFX.bones(m.pos); const p = m.pos; for (let i = 0; i < 8; i++) puff(new V3(p.x, p.y + 0.4 + Math.random() * m.h * 0.7, p.z), { c: 0x7aff5a, s0: 0.2, s1: 0.02, life: 0.8, v: rnd3(2).clone().setY(1.2) }); }
+    if (!quiet && !m.elem) { SFX.bones(m.pos); const p = m.pos; for (let i = 0; i < 8; i++) puff(new V3(p.x, p.y + 0.4 + Math.random() * m.h * 0.7, p.z), { c: 0x7aff5a, s0: 0.2, s1: 0.02, life: 0.8, v: rnd3(2).clone().setY(1.2) }); }
     for (const k in ENEMIES) for (const e of ENEMIES[k]) if (e.tgt === m) e.tgt = null;
     if (NEC.cmd && NEC.cmd.m === m) NEC.cmd = null;
   }
@@ -14691,13 +14705,14 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   function strike(m) {
     const T = m.T, e = m.tgt; if (!e || e.dead) return; const EP = e.g.position;
     const dmg = () => Math.max(1, Math.round(lerp(T.dmg[0], T.dmg[1], Math.random()) * m.dmgK));
+    if (T.shoot) { T.shoot(m, e, dmg()); return; }
     if (T.ranged) { const from = m.bow ? m.bow.getWorldPosition(new V3()) : m.pos.clone().setY(m.pos.y + 1.4); const to = new V3(EP.x, EP.y + e.h * 0.6, EP.z);
       if (T.iq >= 2 && e.mb > 0.5 && e.g) { const f = _v1.set(Math.sin(e.g.rotation.y), 0, Math.cos(e.g.rotation.y)); to.addScaledVector(f, (e.speed || 3) * dist2(from, to) / 34 * 0.8); }
       const d = dmg(); launch({ kind: 'barrow', from, vel: arcVel(from, to, 34, 7.5), grav: 7.5, owner: m, fix: d, r: 0.1, life: 3, mesh: newArrow(true), sticks: true, trail: { c: 0x7aff6a, every: 0.03, s0: 0.12, life: 0.25 } });
       if (camera.position.distanceTo(m.pos) < 25) tone(240, 0.12, 'triangle', 0.03 * vfall(m.pos), 0, 140); return; }
     if (T.slam) { const f = _v1.set(Math.sin(m.g.rotation.y), 0, Math.cos(m.g.rotation.y)), c = m.pos.clone().addScaledVector(f, 1.5); let n = 0;
       for (const o of foesHere()) if (dist2(o.g.position, c) < 2.9 + o.rad) { const d = dmg(); damageEnemy(o, { def: { dmg: [d, d], heavy: true }, npc: m, dmgFixed: d }, o.g.position.clone().setY(o.g.position.y + o.h * 0.5)); if (!o.dead && !o.boss) o.stag = Math.max(o.stag || 0, 0.8); o.tgt = m; n++; }
-      shock(c.x, c.z, 3.4, 0x9aff7a, 0.5, 0.7); const gy0 = gyA(c.x, c.z); for (let i = 0; i < 14; i++) { const a = i / 14 * 6.28; puff(new V3(c.x + Math.cos(a) * 0.6, gy0 + 0.1, c.z + Math.sin(a) * 0.6), { c: 0x6a5a48, s0: 0.4, s1: 1.1, life: 0.9, v: new V3(Math.cos(a) * 5, 0.8, Math.sin(a) * 5), drag: 3, op: 0.45, normal: true }); }
+      shock(c.x, c.z, 3.4, m.elem ? T.riseC : 0x9aff7a, 0.5, 0.7); const gy0 = gyA(c.x, c.z); for (let i = 0; i < 14; i++) { const a = i / 14 * 6.28; puff(new V3(c.x + Math.cos(a) * 0.6, gy0 + 0.1, c.z + Math.sin(a) * 0.6), { c: 0x6a5a48, s0: 0.4, s1: 1.1, life: 0.9, v: new V3(Math.cos(a) * 5, 0.8, Math.sin(a) * 5), drag: 3, op: 0.45, normal: true }); }
       const v = vfall(c); shake = Math.max(shake, 0.07 * v); tone(60, 0.5, 'sine', 0.3 * v); hiss(0.5, 700, 120, 0.3 * v, 0.7, 'lowpass'); return; }
     const reach = m.rad + (T.reach || 0.9) + e.rad + 0.35; if (dist2(m.pos, EP) > reach) return;
     const d = dmg(); damageEnemy(e, { def: { dmg: [d, d] }, npc: m, dmgFixed: d }, new V3(EP.x, EP.y + e.h * 0.55, EP.z));
@@ -14734,7 +14749,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     m.think -= dt; if (m.think <= 0) { m.think = 0.22 + Math.random() * 0.1; think(m, foes, now); }
     if (m.tgt && (m.tgt.dead || m.tgt.hp <= 0)) { m.tgt = null; m.think = 0; }
     // teleport stragglers back to the player
-    const dPl = dist2(P, PL.pos); if (dPl > 45 && !(NEC.cmd && NEC.cmd.p) && !m.anc) { const s = m.slot || PL.pos; placeAt(m, s.x + (Math.random() - 0.5), s.z + (Math.random() - 0.5)); m.tgt = null; m.atk = null; puff(P.clone().setY(P.y + 1), { c: 0x6aff5a, s0: 1, s1: 0.1, life: 0.6 }); }
+    const dPl = dist2(P, PL.pos); if (dPl > 45 && !(NEC.cmd && NEC.cmd.p) && !m.anc) { const s = m.slot || PL.pos; placeAt(m, s.x + (Math.random() - 0.5), s.z + (Math.random() - 0.5)); m.tgt = null; m.atk = null; puff(P.clone().setY(P.y + 1), { c: T.riseC || 0x6aff5a, s0: 1, s1: 0.1, life: 0.6 }); }
     if (m.cd > 0) m.cd -= dt; if (m.slowT > 0) m.slowT -= dt;
     if (m.kb) { P.addScaledVector(m.kb, dt); m.kb.multiplyScalar(Math.pow(0.02, dt)); if (m.kb.lengthSq() < 0.01) m.kb = null; }
     // regenerate out of the fight, faster when a wraith falls back
@@ -26935,7 +26950,7 @@ Acts you can take:\n${verbsFor(o).map(v => '- ' + v + ': ' + (EXT[v] ? EXT[v].he
     }, 1600);
   }
 
-  window.REST = { dbg: () => ({ gold: GAME.gold, day: C.day, due: C.dayDue, hp: PL.hp, area: AREA.name, items: ITEMS.filter(i => i.count > 0).map(i => i.id + ":" + i.count) }), give: (id, n) => addItem(id, n), CAMP, odds, inns, takeRoom, canCamp, open, sleep, watchers };
+  window.REST = { camp: CAMP, dbg: () => ({ gold: GAME.gold, day: C.day, due: C.dayDue, hp: PL.hp, area: AREA.name, items: ITEMS.filter(i => i.count > 0).map(i => i.id + ":" + i.count) }), give: (id, n) => addItem(id, n), CAMP, odds, inns, takeRoom, canCamp, open, sleep, watchers };
 } catch (e) { console.error('rest', e); } })();
 
 // ================= DRINK AND LIGHT FINGERS: getting drunk, passing out, and picking pockets =================
@@ -28547,7 +28562,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
 })();
 
 // ================= COOKING AND ALCHEMY: recipes you find by trying =================
-// Open it from the inventory ("COOK & BREW"). Put two or three things you carry in the pot (cook) or the still (brew).
+// Open it from the inventory ("CRAFT & COOK") or at a campfire. Cooking wants a lit campfire, brewing a pot over it as well (tools.js).
 // A known combination makes a dish or a draught, and goes in your recipe book the first time. Anything else makes Grey Mush
 // or a Murky Draught. The book shows every recipe, the ones you haven't found as a hint.
 // Dishes heal and feed you (a damage buff), draughts do stranger things: oil your blade, harden your skin, sober you up.
@@ -28613,25 +28628,28 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
   const has = id => { const it = ITEMS.find(i => i.id === id); return it && it.count > 0 ? it.count : 0; };
   function draw() {
     const ings = INGR.filter(id => XITEMS[id] || ITEMS.find(i => i.id === id));
-    const book = mode === 'book';
+    const book = mode === 'book', craft = mode === 'craft' && window.TOOLS, why = window.TOOLS && !book && !craft ? TOOLS.why(mode) : '';
     let body = '';
-    if (!book) {
-      body = `<div class="sub">Choose two or three things to ${mode === 'cook' ? 'cook together' : 'brew together'}. Each one is used up.</div><div class="ing">${ings.map(id => { const n = has(id); return `<button data-i="${id}" class="${sel.includes(id) ? 'sel' : ''}" ${n ? '' : 'disabled'}>${itemName(id)} <span class="dg">×${n}</span></button>`; }).join('')}</div>
-        <div>In the ${mode === 'cook' ? 'pot' : 'still'}: <b>${sel.length ? sel.map(itemName).join(' + ') : '—'}</b></div>
-        <div style="margin-top:8px"><button class="act" id="ckGo" ${sel.length >= 2 ? '' : 'disabled'}>${mode === 'cook' ? 'COOK' : 'BREW'}</button><button class="act" id="ckClr">EMPTY</button></div><div class="res">${last}</div>`;
+    if (craft) body = TOOLS.page(last);
+    else if (!book) {
+      body = `<div class="sub">Choose two or three things to ${mode === 'cook' ? 'cook together' : 'brew together'}. Each one is used up.</div>${why ? `<div style="color:#e08a70;margin:6px 0">${why}</div>` : ''}<div class="ing">${ings.map(id => { const n = has(id); return `<button data-i="${id}" class="${sel.includes(id) ? 'sel' : ''}" ${n ? '' : 'disabled'}>${itemName(id)} <span class="dg">×${n}</span></button>`; }).join('')}</div>
+        <div>${mode === 'cook' ? 'On the fire' : 'In the pot'}: <b>${sel.length ? sel.map(itemName).join(' + ') : '—'}</b></div>
+        <div style="margin-top:8px"><button class="act" id="ckGo" ${sel.length >= 2 && !why ? '' : 'disabled style="opacity:.4"'}>${mode === 'cook' ? 'COOK' : 'BREW'}</button><button class="act" id="ckClr">EMPTY</button></div><div class="res">${last}</div>`;
     } else {
       body = `<div class="sub">${Object.keys(CK.known).length} of ${RC.length} recipes found.</div>` + RC.map(r => CK.known[r[2]]
         ? `<div class="ckrow"><b>${r[3]}</b> <span class="dg">(${r[0]})</span> — ${r[1].map(itemName).join(' + ')}<br><span class="dg">${fxText(r[5])}</span></div>`
         : `<div class="ckrow">??? <span class="dg">(${r[0]}) — ${r[6]}</span></div>`).join('');
     }
-    P.innerHTML = `<div class="box"><button class="act x" id="ckX">CLOSE</button><h2>COOK & BREW</h2><div class="tabs"><button data-m="cook" class="${mode === 'cook' ? 'on' : ''}">POT</button><button data-m="brew" class="${mode === 'brew' ? 'on' : ''}">STILL</button><button data-m="book" class="${book ? 'on' : ''}">RECIPE BOOK</button></div>${body}</div>`;
+    P.innerHTML = `<div class="box"><button class="act x" id="ckX">CLOSE</button><h2>CRAFT & COOK</h2><div class="tabs"><button data-m="craft" class="${craft ? 'on' : ''}">CRAFT</button><button data-m="cook" class="${mode === 'cook' ? 'on' : ''}">COOK</button><button data-m="brew" class="${mode === 'brew' ? 'on' : ''}">BREW</button><button data-m="book" class="${book ? 'on' : ''}">RECIPE BOOK</button></div>${body}</div>`;
     P.querySelector('#ckX').onclick = close;
     P.querySelectorAll('[data-m]').forEach(b => b.onclick = () => { mode = b.dataset.m; sel = []; last = ''; draw(); });
     P.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { const id = b.dataset.i; if (sel.includes(id)) sel = sel.filter(x => x !== id); else if (sel.length < 3) sel.push(id); draw(); });
+    P.querySelectorAll('[data-mk]').forEach(b => b.onclick = () => { last = TOOLS.make(b.dataset.mk); if (b.dataset.mk === 'fire' && TOOLS.fire) { close(); return; } draw(); });
     const go = P.querySelector('#ckGo'); if (go) go.onclick = () => { last = make(mode, sel); sel = sel.filter(id => has(id)); draw(); };
     const clr = P.querySelector('#ckClr'); if (clr) clr.onclick = () => { sel = []; draw(); };
   }
   function make(m, ids) {
+    const no = window.TOOLS && TOOLS.why(m); if (no) return no;
     if (ids.length < 2 || ids.some(id => !has(id))) return 'You haven\'t enough of that.';
     for (const id of ids) takeItem(id, 1);
     const r = BY[key(m, ids)]; CK.made++;
@@ -28641,14 +28659,14 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
       return `${first ? '✦ New recipe! ' : ''}You made <b>${r[3]}</b>. It ${fxText(r[5])}.`; }
     const f = FAIL[m]; addItem(f[0], 1); return `That didn't work. You made <b>${f[1]}</b>.`;
   }
-  function open() { if (INV.open) try { toggleInv(false); } catch (e) {} mode = mode === 'book' ? 'cook' : mode; sel = []; last = ''; draw(); P.style.display = 'flex'; try { setEngaged(false); } catch (e) {} CK.open = true; }
+  function open(m) { if (INV.open) try { toggleInv(false); } catch (e) {} mode = m === 'cook' || m === 'brew' ? m : 'craft'; sel = []; last = ''; draw(); P.style.display = 'flex'; try { setEngaged(false); } catch (e) {} CK.open = true; }
   function close() { P.style.display = 'none'; CK.open = false; }
   addEventListener('keydown', e => { if (CK.open && e.code === 'Escape') { e.preventDefault(); close(); } }, true);
   // the button in the inventory
-  { const meta = document.querySelector('#inv .meta'), cl = document.getElementById('ivClose'); if (meta && cl) { const b = document.createElement('button'); b.className = 'ix'; b.textContent = 'COOK & BREW'; b.style.marginRight = '8px'; b.onclick = open; meta.insertBefore(b, cl); } }
+  { const meta = document.querySelector('#inv .meta'), cl = document.getElementById('ivClose'); if (meta && cl) { const b = document.createElement('button'); b.className = 'ix'; b.textContent = 'CRAFT & COOK'; b.style.marginRight = '8px'; b.onclick = () => open(); meta.insertBefore(b, cl); } }
   // save
   if (window.MINDS) { const _s = MINDS.save, _l = MINDS.load; MINDS.save = () => { const S = _s(); S.cook = { known: CK.known, made: CK.made }; return S; }; MINDS.load = S => { _l(S); const c = S && S.cook; if (c) { CK.known = c.known || {}; CK.made = c.made || 0; } }; }
-  CK.open_ = open; CK.close = close; CK.make = make; CK.RC = RC;
+  CK.open_ = open; CK.redraw = draw; CK.close = close; CK.make = make; CK.RC = RC;
 })();
 
 // ================= HIDDEN PLACES =================
@@ -33795,6 +33813,16 @@ window.SCULPT = (() => {
     page(g) { const c = document.createElement('canvas'); c.width = 128; c.height = 160; const x = c.getContext('2d'); x.fillStyle = '#e3d2a6'; x.fillRect(0, 0, 128, 160); for (let i = 0; i < 260; i++) { x.fillStyle = `rgba(120,86,40,${Math.random() * 0.06})`; x.fillRect(Math.random() * 128, Math.random() * 160, 9, 6); } x.fillStyle = '#4a3420'; x.fillRect(34, 14, 60, 5); for (let y = 30; y < 140; y += 9) { let w = 14; while (w < 110) { const l = 5 + Math.random() * 14; x.fillRect(w, y, Math.min(l, 112 - w), 2); w += l + 4; } }
       const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; const mk = () => { const geo = new THREE.PlaneGeometry(0.2, 0.27, 10, 1), p = geo.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, 0.6 * p.getX(i) * p.getX(i)); geo.computeVertexNormals(); return geo; }, m = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.95, side: THREE.DoubleSide }); add(g, mk(), m); const hinge = new THREE.Group(); hinge.position.set(-0.1, 0, 0.006); g.add(hinge); add(hinge, mk().translate(0.1, 0, 0), m); g.userData.leaf = hinge; },
   };
+  // the tools: what is gripped is at the origin, the haft runs up +y, the edge faces +z. 0 is tied together from sticks and stone, 1 comes off the anvil
+  const WORK = /^(tree|pine|rock|v_|clay)/, TW = std(0x7a5430, 0.85), TS = std(0x7d7a72, 0.95), TI = std(0xa8b0ba, 0.35, 0.85), TV = std(0x55733a, 0.9), CYLG = (a, b, h, n = 8) => new THREE.CylinderGeometry(a, b, h, n);
+  const flat = (pts, d) => { const s = new THREE.Shape(pts.map(p => new THREE.Vector2(...p))), g = new THREE.ExtrudeGeometry(s, { depth: d * 0.4, bevelEnabled: true, bevelThickness: d * 0.3, bevelSize: 0.005, bevelSegments: 1, steps: 1 }); g.translate(0, 0, -d * 0.2); g.rotateY(-Math.PI / 2); return g; };
+  const lash = (g, y) => { for (const k of [-1, 0, 1]) { add(g, new THREE.TorusGeometry(0.022, 0.006, 5, 12), TV, [0, y + k * 0.014, 0], null, [Math.PI / 2 + k * 0.3, 0, 0]); } };
+  for (const i of [0, 1]) { const M = i ? TI : TS, haft = (g, a, b) => add(g, CYLG(i ? 0.015 : 0.014, 0.018, b - a), TW, [0, (a + b) / 2, 0]);
+    MAKE['axe' + i] = g => { haft(g, -0.36, 0.44); add(g, flat(i ? [[-0.04, -0.03], [-0.04, 0.03], [0.04, 0.026], [0.12, 0.085], [0.145, 0.03], [0.145, -0.05], [0.11, -0.12], [0.04, -0.028]] : [[-0.05, -0.02], [-0.04, 0.035], [0.05, 0.05], [0.11, 0.03], [0.125, -0.02], [0.09, -0.05], [0, -0.045]], i ? 0.026 : 0.045), M, [0, 0.39, 0]); if (!i) lash(g, 0.38); };
+    MAKE['pick' + i] = g => { haft(g, -0.36, 0.44); const c = new THREE.CatmullRomCurve3([[0, 0.33, -0.25], [0, 0.395, -0.12], [0, 0.415, 0], [0, 0.395, 0.12], [0, 0.33, 0.25]].map(p => new V3(...p))), n = i ? 12 : 8; const geo = new THREE.TubeGeometry(c, 20, i ? 0.02 : 0.027, n), P = geo.attributes.position, q = new V3(); for (let k = 0; k <= 20; k++) { c.getPointAt(k / 20, q); const f = Math.max(0.06, 1 - Math.pow(Math.abs(k / 10 - 1), 2)); for (let j = 0; j <= n; j++) { const x = k * (n + 1) + j; P.setXYZ(x, q.x + (P.getX(x) - q.x) * f, q.y + (P.getY(x) - q.y) * f, q.z + (P.getZ(x) - q.z) * f); } } geo.computeVertexNormals(); add(g, geo, M); if (!i) lash(g, 0.39); };
+    MAKE['spade' + i] = g => { haft(g, -0.5, 0.45); add(g, CYLG(0.014, 0.014, 0.14), TW, [0, -0.5, 0], null, [0, 0, Math.PI / 2]); add(g, new THREE.BoxGeometry(0.16, 0.24, i ? 0.012 : 0.026), i ? M : TW, [0, 0.54, 0]); };
+    MAKE['sickle' + i] = g => { add(g, CYLG(0.015, 0.017, 0.16), TW, [0, 0, 0]); add(g, new THREE.TorusGeometry(0.12, 0.012, 6, 22, Math.PI * 1.15), M, [0, 0.19, 0.04], [1, 1, 0.45], [0, -Math.PI / 2, 0]).geometry.rotateZ(-Math.PI * 0.55); if (!i) lash(g, 0.07); };
+    MAKE['shears' + i] = g => { for (const x of [-1, 1]) add(g, flat([[-0.014, 0], [0.014, 0], [0.004, 0.16]], 0.008), M, [x * 0.008, 0.06, 0], null, [0, 0, -x * 0.1]); add(g, new THREE.TorusGeometry(0.032, 0.008, 6, 16), M, [0, 0.0, 0]); }; }
   const prop = n => { if (!PR[n]) { const g = PR[n] = new THREE.Group(); MAKE[n](g); g.visible = false; scene.add(g); } return PR[n]; };
   const hideProps = keep => { for (const k in PR) if (k !== keep) PR[k].visible = false; };
 
@@ -33817,7 +33845,7 @@ window.SCULPT = (() => {
   }
   const L2W = (x, y, z) => W.root.localToWorld(new V3(x, y, z)), DIR = (x, y, z) => new V3(x, y, z).applyQuaternion(W.root.quaternion), V = (x, y, z) => new V3(x, y, z);
   const openQ = (fwd, palm) => handQ(DIR(...fwd), DIR(...palm)).clone(), E = (x, y, z) => new Q().setFromEuler(new THREE.Euler(x, y, z, 'YXZ'));
-  let hid = null; function putUp(yes) { if (yes && !hid) { hid = []; if ((PL.sheath || 0) < 0.45 && SWORD.visible) { SWORD.visible = false; hid.push(SWORD); } } else if (!yes && hid) { for (const o of hid) o.visible = true; hid = null; } }
+  let hid = null; function putUp(yes, all) { if (yes && !hid) { hid = []; if ((PL.sheath || 0) < 0.45 && SWORD.visible) { SWORD.visible = false; hid.push(SWORD); } if (all) for (const o of [SWORD, ...SHIELDS]) if (o.visible) { o.visible = false; hid.push(o); } } else if (!yes && hid) { for (const o of hid) o.visible = true; hid = null; } }
   const grip = o => { if (window.HANDS) HANDS.one = o; };
 
   // ---------- what the hands are doing ----------
@@ -33849,7 +33877,7 @@ window.SCULPT = (() => {
   function nodeNear() { let b = null, bd = 9; for (const n of PROGX.NODES) { if (n.area !== AREA.name || n.down) continue; const d = Math.hypot(n.x - PL.pos.x, n.z - PL.pos.z) - (n.r || 0); if (d < bd) { bd = d; b = n; } } return b; }
   function watch() {
     const c = HW.cur, ch = chEl && chEl.style.display === 'block';
-    if (ch && (!c || c.kind !== 'gather') && !busy()) { const n = window.PROGX && PROGX.NODES && nodeNear(); if (n && !/^(tree|pine|rock|v_)/.test(n.kind)) HW.act('gather', { n, T: 1e9 }); }
+    if (ch && (!c || c.kind !== 'gather') && !busy()) { const n = window.PROGX && PROGX.ch && PROGX.ch(); if (n) HW.act('gather', { n, T: 1e9 }); }
     else if (!ch && c && c.kind === 'gather') end();
     ltP = ltP || document.getElementById('ltP'); const nm = DLG.open && DLG.n && !DLG.n.g && DLG.n.name || '', rd = (ltP && ltP.style.display === 'block') || /notice|chronicle|contract|letter|ledger|book|journal|map/i.test(nm);
     if (rd && !HW.cur && !busy() && !PL.attack && !(PL.moveBlend > 0.3)) HW.act('read', { T: 1e9 }); else if (!rd && HW.cur && HW.cur.kind === 'read') HW.cur.out = HW.cur.out || 1e-4;
@@ -33872,15 +33900,21 @@ window.SCULPT = (() => {
       g.visible = u > 0.05 && u < 0.93 && !(!dr && u > 0.72); g.quaternion.copy(q); const FG = W.fist[-1].find(f => f.visible) || W.fist[-1][0]; g.position.copy(h).add(c.prop === 'mug' ? V(0.062, 0, 0.012).applyQuaternion(q) : c.prop === 'bowl' ? V(0.06, 0.04, 0.03).applyQuaternion(q) : V(0.012, c.prop === 'bottle' ? 0.05 : 0.066, 0.006).applyQuaternion(FG.quaternion)); if (g.userData.bit) { g.userData.bit.visible = u > 0.4; g.userData.whole.visible = u <= 0.4; g.scale.setScalar(1); } else g.scale.setScalar(dr ? 1 : 1 - 0.3 * sm(0.4, 0.7, u));
       if (u > 0.34 && !c.snd) { c.snd = 1; gulp(c.kind); } if (u > 0.52 && c.snd === 1) { c.snd = 2; gulp(c.kind); }
     } else if (c.kind === 'gather') {
-      const n = c.n, cyc = 0.85, u = (c.t % cyc) / cyc, side = Math.floor(c.t / cyc) % 2 ? 1 : -1; putUp(true);
+      const n = c.n, cyc = 0.85, u = (c.t % cyc) / cyc, side = Math.floor(c.t / cyc) % 2 ? 1 : -1; putUp(true, !!(PROGX.KIND[n.kind] || {}).tool);
       if (n.kind === 'fish') {
         grip({ [-1]: false, 1: false }); const k = sm(0, 0.4, c.t), bob = 0.05 * Math.sin(c.t * 1.3) + 0.12 * Math.max(0, Math.sin(c.t * 0.9 - 1)) * Math.max(0, Math.sin(c.t * 11)), q = root.quaternion.clone().multiply(E(1.0 - bob, -0.15, 0));
         const h = hand(-1, L2W(-0.1, 1.02, 0.3), q, k), g = prop('rod'); hideProps('rod'); g.visible = true; g.position.copy(h); g.quaternion.copy(q); hand(1, V(0, 0.22, 0).applyQuaternion(q).add(h), q, k); g.updateMatrixWorld(true);
         const tip = V(0, 1.8, 0), w = g.localToWorld(tip.clone()).add(DIR(0, 0, 1.1)); w.y = Math.min(w.y - 0.6, groundAt(n.x, n.z) + 0.02); g.worldToLocal(w); const l = g.userData.line; l.position.copy(tip).add(w).multiplyScalar(0.5); w.sub(tip); l.scale.set(1, w.length(), 1); l.quaternion.setFromUnitVectors(V(0, 1, 0), w.normalize()); return; }
-      grip({ [side]: true, [-side]: true });
+      const tl = PROGX.KIND[n.kind] && PROGX.KIND[n.kind].tool, pk = tl && tl + (window.TOOLS && TOOLS.tier(tl) > 0 ? 1 : 0), RP = () => (W.fist[-1].find(f => f.visible) || W.fist[-1][0]).position;
+      if (WORK.test(n.kind)) { // both hands on the haft: up over the shoulder, and down into the wood or the stone
+        grip({ [-1]: false, 1: false }); const dig = tl === 'spade', low = tl === 'pick', k = sm(0, 0.2, c.t), up = sm(0, 0.36, u) * (1 - sm(0.42, 0.55, u)), st = sm(0.42, 0.55, u) * (1 - sm(0.72, 1, u));
+        const p = dig ? V(-0.1, 1.02 + 0.06 * up - 0.14 * st, 0.34 + 0.06 * st) : V(-0.1, 1.02, 0.32).lerp(V(-0.2, 1.46, 0.16), up).lerp(V(-0.04, low ? 0.86 : 1.04, 0.44), st), pit = dig ? 2.5 - 0.2 * up + 0.12 * st : 0.45 * (1 - up) * (1 - st) - 0.85 * up + (low ? 1.75 : 1.4) * st, q = root.quaternion.clone().multiply(E(pit, dig ? 0 : -0.25 * up, dig ? 0 : -0.35 * up - 0.15 * st));
+        const h = hand(-1, L2W(p.x, p.y, p.z), q, k), g = prop(pk); hideProps(pk); g.visible = true; g.position.copy(h); g.quaternion.copy(q); hand(1, V(0, dig ? -0.3 : -0.25, 0).applyQuaternion(q).add(h), q, k); return; }
+      grip(tl ? { [-1]: false, 1: true } : { [side]: true, [-side]: true });
+      if (tl) { const hy = { sheep: 0.6 }[n.kind] || 0.4, d = Math.min(0.6, Math.max(0.4, Math.hypot(n.x - PL.pos.x, n.z - PL.pos.z) - 0.15)), s = Math.sin(c.t * 5.2), k = sm(0, 0.25, c.t), q = root.quaternion.clone().multiply(E(1.25, -0.5 * s, 0)); hand(-1, L2W(-0.14 + 0.14 * s, hy, d - 0.06), q, k); hand(1, L2W(0.12, hy + 0.06, d), openQ([-0.3, -0.5, 0.9], [-0.8, -0.3, 0]), k); const g = prop(pk); hideProps(pk); g.visible = true; g.position.copy(RP()); g.quaternion.copy(q); return; }
       const hgt = { berry: 0.85, sheep: 0.55, clay: 0.12, wheat: 0.5, flax: 0.42 }[n.kind] || 0.16, d = Math.min(0.62, Math.max(0.36, Math.hypot(n.x - PL.pos.x, n.z - PL.pos.z) - 0.15)), at = L2W(side * 0.09 + 0.05 * Math.sin(c.t * 5.1), hgt + 0.04 * Math.sin(c.t * 3.7), d), bag = L2W(side * 0.24, 0.62, 0.14), k0 = sm(0, 0.25, c.t);
       const tgt = bag.clone().lerp(at, sm(0, 0.4, u)).lerp(bag, sm(0.55, 0.85, u)), h = hand(side, tgt, openQ([-side * 0.2, -0.9, 0.8], [-side * 0.7, -0.5, -0.3]), k0); hand(-side, L2W(-side * 0.16, hgt + 0.12, d - 0.1), openQ([side * 0.15, -0.8, 0.9], [side * 0.7, -0.5, -0.2]), k0);
-      const pn = n.kind === 'berry' ? 'berry' : /clay|sheep/.test(n.kind) ? null : 'herb'; hideProps(pn); if (pn) { const g = prop(pn); g.scale.setScalar(1); g.visible = u > 0.48 && u < 0.84; g.position.copy(h).add(DIR(0, -0.04, 0.05)); g.quaternion.copy(root.quaternion).multiply(E(0.5, 0, side * 0.3)); }
+      const pn = n.kind === 'berry' ? 'berry' : /clay|sheep|stick|pebble/.test(n.kind) ? null : 'herb'; hideProps(pn); if (pn) { const g = prop(pn); g.scale.setScalar(1); g.visible = u > 0.48 && u < 0.84; g.position.copy(h).add(DIR(0, -0.04, 0.05)); g.quaternion.copy(root.quaternion).multiply(E(0.5, 0, side * 0.3)); }
     } else if (c.kind === 'read') {
       putUp(true); if (c.out) c.out += dt; if (c.out > 0.3) return end(); const k = sm(0, 0.35, c.t) * (c.out ? 1 - sm(0, 0.3, c.out) : 1); grip({ [-1]: false, 1: false });
       W.neck.rotation.x += 0.32 * k; W.neck.updateMatrixWorld(true); const turn = sm(0.8, 0.97, (c.t % 4.2) / 4.2), ctr = L2W(0, 1.2, 0.33), q = root.quaternion.clone().multiply(E(0.6, Math.PI, 0)), hq = root.quaternion.clone().multiply(E(0.6, 0, 0)), arc = Math.sin(Math.PI * turn);
@@ -33892,7 +33926,8 @@ window.SCULPT = (() => {
   const _ub = updateBody;
   updateBody = function (dt, time) {
     let sv = null; const c = HW.cur;
-    if (c && HW.on) { const g = c.kind === 'gather' && c.n.kind !== 'fish', low = g && c.n.kind !== 'berry', u = c.t / c.T, k = g ? sm(0, 0.35, c.t) : c.kind === 'take' && c.low ? sm(0, 0.3, u) * (1 - sm(0.6, 1, u)) : 0; if (k > 0) { sv = [CUR.lean, CUR.crouch]; CUR.lean += (low ? 0.6 : g ? 0.22 : 0.3) * k; CUR.crouch += (low ? 0.22 : 0.06) * k; }
+    if (c && HW.on) { const wk = c.kind === 'gather' && WORK.test(c.n.kind); if (wk) { const u = (c.t % 0.85) / 0.85; sv = [CUR.lean, CUR.crouch]; CUR.lean += 0.1 + 0.28 * sm(0.42, 0.55, u) * (1 - sm(0.72, 1, u)); CUR.crouch += 0.05; }
+      const g = c.kind === 'gather' && c.n.kind !== 'fish' && !wk, low = g && c.n.kind !== 'berry', u = c.t / c.T, k = g ? sm(0, 0.35, c.t) : c.kind === 'take' && c.low ? sm(0, 0.3, u) * (1 - sm(0.6, 1, u)) : 0; if (k > 0) { sv = sv || [CUR.lean, CUR.crouch]; CUR.lean += (low ? 0.6 : g ? 0.22 : 0.3) * k; CUR.crouch += (low ? 0.22 : 0.06) * k; }
       if (c.kind === 'door') { let d = c.yaw - PL.yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); PL.yaw += d * Math.min(1, dt * 14); } }
     const r = _ub.apply(this, arguments); if (sv) { CUR.lean = sv[0]; CUR.crouch = sv[1]; }
     try { watch(); const c = HW.cur; if (c) { c.t += dt; if (busy() || (c.kind !== 'door' && (PL.attack || PL.block)) || c.t >= c.T) end(); else { W.root.updateMatrixWorld(true); pose(c, dt); } } } catch (e) { if (!HW.err) { HW.err = e; console.error('handwork', e); } if (HW.cur) HW.cur.gone = HW.cur.gone || false; end(); }
@@ -34990,6 +35025,294 @@ window.SCULPT = (() => {
   PD.isUI = isUI; PD.at = at; PD.pos = () => [cx, cy]; PD.hot = () => hot; PD.opt = OPT; PD.held = held;
 } catch (e) { console.error('pad', e); } })();
 
+// ================= TOOLS AND CAMPFIRES =================
+// Trees want an axe, stone and ore a pickaxe, fish a pole, crops a sickle, sheep shears, clay a spade. A crude one is tied together anywhere
+// (Inventory, CRAFT & COOK) from branches, vine and loose stones picked up by hand; the forge makes a better one that works faster.
+// Cooking wants a campfire you have built, brewing a pot over it as well. Handle: window.TOOLS
+(function () {
+  if (!window.PROGX || !window.COOKING || typeof XITEMS === 'undefined') return;
+  const V3 = THREE.Vector3, K = window.CLASSX && CLASSX.K;
+  // kind: [crude name, crude needs, better name, forge needs, what it is for]
+  const KINDS = {
+    axe: ['Stone Hatchet', { stick: 2, fstone: 1, vine: 1 }, 'Iron Axe', { ing_fe: 2, plank: 1 }, 'Fells trees'],
+    pick: ['Stone Pick', { stick: 2, fstone: 2, vine: 1 }, 'Iron Pickaxe', { ing_fe: 3, plank: 1 }, 'Breaks boulders and mines ore and coal'],
+    rod: ['Fishing Pole', { stick: 2, vine: 2 }, 'Fine Fishing Pole', { plank: 2, linen: 1 }, 'Catches fish'],
+    sickle: ['Flint Sickle', { stick: 1, fstone: 1, vine: 1 }, 'Iron Sickle', { ing_fe: 1, plank: 1 }, 'Reaps wheat and flax'],
+    shears: ['Flint Shears', { fstone: 2, vine: 1 }, 'Iron Shears', { ing_fe: 1, leather: 1 }, 'Shears sheep'],
+    spade: ['Wooden Spade', { stick: 3, vine: 1 }, 'Iron Spade', { ing_fe: 2, plank: 1 }, 'Digs clay'],
+    pot: ['Clay Pot', { clay: 3 }, 'Iron Pot', { ing_fe: 2 }, 'Brews draughts over a campfire'],
+  };
+  const has = id => { const it = ITEMS.find(i => i.id === id); return it ? it.count || 0 : 0; };
+  const TL = window.TOOLS = { KINDS, fire: null, tier: k => has('t_' + k + '1') ? 1 : has('t_' + k + '0') ? 0 : -1, a: k => ({ axe: 'an axe', pick: 'a pickaxe', rod: 'a fishing pole', shears: 'shears' })[k] || 'a ' + k, has: k => TL.tier(k) >= 0 };
+  // ---------- pictures ----------
+  const H = '<path d="M16 56 L44 16" stroke="#3a2412" stroke-width="8"/><path d="M16 56 L44 16" stroke="#a06c3c" stroke-width="4.5"/>', IC = (k, i) => { const m = i ? '#c4ccd6' : '#9a968c', d = i ? '#7c8692' : '#6a665e';
+    return { axe: H + `<path d="M36 10 L44 14 L58 20 C58 30 52 38 44 40 L40 28 L33 22 Z" fill="${m}"/><path d="M58 20 C58 30 52 38 44 40" fill="none" stroke="${d}" stroke-width="3"/>`,
+      pick: H + `<path d="M18 16 C32 4 54 10 58 38 C50 26 40 20 18 16 Z" fill="${m}"/>`,
+      rod: `<path d="M10 58 L52 8" stroke="#3a2412" stroke-width="6"/><path d="M10 58 L52 8" stroke="${i ? '#c08a4a' : '#8a6236'}" stroke-width="3.4"/><path d="M52 8 L54 44" stroke="#e8e0c8" stroke-width="1.4"/><path d="M54 44 C54 54 44 52 46 46" fill="none" stroke="#d8dce2" stroke-width="2.4"/>`,
+      sickle: `<path d="M14 56 L26 42" stroke="#8a5a30" stroke-width="7"/><path d="M26 42 C62 46 60 8 30 10 C50 16 48 36 26 42 Z" fill="${m}"/>`,
+      shears: `<path d="M20 8 L34 38 L28 42 Z" fill="${m}"/><path d="M44 8 L30 38 L36 42 Z" fill="${m}"/><circle cx="24" cy="50" r="7" fill="none" stroke="${d}" stroke-width="4"/><circle cx="40" cy="50" r="7" fill="none" stroke="${d}" stroke-width="4"/>`,
+      spade: `<path d="M32 6 V36" stroke="#8a5a30" stroke-width="5"/><path d="M24 6 H40" stroke="#8a5a30" stroke-width="5"/><path d="M22 34 H42 V46 C42 54 36 58 32 60 C28 58 22 54 22 46 Z" fill="${i ? m : '#8a6236'}"/>`,
+      pot: `<path d="M10 26 H54 C56 46 48 56 32 56 C16 56 8 46 10 26 Z" fill="${i ? '#4a4e54' : '#b0643c'}"/><ellipse cx="32" cy="26" rx="22" ry="6" fill="${i ? '#24262a' : '#6a3420'}"/><path d="M12 24 C14 4 50 4 52 24" fill="none" stroke="${i ? '#6a6e74' : '#8a6a44'}" stroke-width="3"/>` }[k]; };
+  ICONC.t_stick = '<path d="M8 50 L54 18 M30 34 L34 14 M20 42 L40 52" stroke="#3a2412" stroke-width="6"/><path d="M8 50 L54 18 M30 34 L34 14 M20 42 L40 52" stroke="#9a6c3e" stroke-width="3.4"/>';
+  ICONC.t_vine = '<path d="M16 46 C4 20 34 6 44 22 C54 40 26 54 24 38 C22 26 40 24 46 46" fill="none" stroke="#2c4a1c" stroke-width="6"/><path d="M16 46 C4 20 34 6 44 22 C54 40 26 54 24 38 C22 26 40 24 46 46" fill="none" stroke="#6a9a48" stroke-width="3"/>';
+  ICONC.t_fire = '<path d="M10 54 L54 42 M10 42 L54 54" stroke="#5a3a1c" stroke-width="7"/><path d="M32 8 C46 22 46 44 32 46 C18 44 20 30 26 24 C28 30 30 30 30 24 C30 18 30 14 32 8 Z" fill="#f08a2a"/><path d="M32 26 C38 34 38 43 32 44 C26 42 28 34 32 26 Z" fill="#ffe07a" stroke="none"/>';
+  for (const k in KINDS) { const [n0, , n1, need, what] = KINDS[k];
+    [[0, n0], [1, n1]].forEach(([i, name]) => { const id = 't_' + k + i; ICONC[id] = IC(k, i); XITEMS[id] = { name, icon: id, wt: k === 'pot' ? 1.5 : k === 'shears' || k === 'sickle' ? 0.5 : 1.4, cat: 'misc', val: i ? 9 : 2, desc: `${what}.${k === 'pot' ? '' : i ? ' Well made: the work goes a third faster.' : ' Crude, but it does the job.'} You only need to carry it.` }; });
+    PROGX.RCP.push({ id: 'mk_' + k, tab: 'tools', out: 't_' + k + '1', need, lv: 1, xp: 12 }); }
+
+  // ---------- what can be put together in the field ----------
+  const word = need => Object.entries(need).map(([id, n]) => { const h = has(id); return `<span style="color:${h >= n ? '#a8d08a' : '#e08a70'}">${itemName(id)} ${h}/${n}</span>`; }).join(' &nbsp; '), can = need => Object.entries(need).every(([id, n]) => has(id) >= n);
+  const FIRE = [{ firewood: 1 }, { stick: 3, fstone: 2 }], pic = id => ICONC[id] ? `<svg viewBox="0 0 64 64" width="34" height="34" style="vertical-align:middle;margin-right:10px;flex:none" stroke="#0d0b09" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONC[id]}</svg>` : '';
+  const row = (icon, name, what, need, act, ok, note) => `<div class="ckrow" style="display:flex;align-items:center">${pic(icon)}<div style="flex:1"><b>${name}</b> <span class="dg">${what}</span><br>${need}${note ? `<br><span style="color:#e08a70">${note}</span>` : ''}</div><button class="act" data-mk="${act}" ${ok ? '' : 'disabled style="opacity:.4"'}>${act === 'fire' ? 'BUILD' : 'MAKE'}</button></div>`;
+  TL.page = msg => { const fn = FIRE.find(can) || FIRE[1]; let h = `<div class="sub">Fallen branches, vine and loose stones lie about the woods and can be picked up by hand. Better tools are made at the forge in Brackenhold, under TOOLS.</div><div class="res">${msg || ''}</div>`;
+    h += row('t_fire', 'Campfire', 'To cook and brew at. Burns for ten minutes.', word(fn) + (fn === FIRE[1] ? ' <span class="dg">(or 1 firewood)</span>' : ''), 'fire', can(fn) && !place().why, place().why);
+    for (const k in KINDS) { const [n, need, , , what] = KINDS[k], t = TL.tier(k), cold = k === 'pot' && !TL.nearFire(); h += row('t_' + k + Math.max(0, t), t > 0 ? XITEMS['t_' + k + '1'].name : n, what + '.', t >= 0 ? '<span style="color:#a8d08a">You have one.</span>' : word(need), k, t < 0 && can(need) && !cold, t < 0 && cold ? 'Clay has to be fired: stand by a campfire.' : ''); }
+    return h; };
+  TL.make = k => { if (k === 'fire') return TL.build(); const [n, need] = KINDS[k] || []; if (!n || TL.has(k) || !can(need) || (k === 'pot' && !TL.nearFire())) return 'You can\'t make that yet.'; for (const id in need) takeItem(id, need[id]); addItem('t_' + k + '0', 1); try { PROGX.skillXP('smith', 3); } catch (e) {} return `You made a <b>${n}</b>.`; };
+
+  // ---------- the campfire ----------
+  const BURN = 600, nowS = () => performance.now() / 1000;
+  function place() { const a = AREA; if (window.MOUNT && MOUNT.riding) return { why: 'Get down from your horse first.' }; if (a.name === 'hall' || (a.inside && a.name !== 'cave')) return { why: 'Not indoors.' }; if (PL.swim || PL.air) return { why: 'Stand on firm ground.' };
+    for (const o of [0, 0.7, -0.7, 1.5, -1.5, 2.4, -2.4, 3.1]) { const x = PL.pos.x + Math.sin(PL.yaw + o) * 1.5, z = PL.pos.z + Math.cos(PL.yaw + o) * 1.5; if ((a.colliders || []).some(c => c.x != null && Math.hypot(c.x - x, c.z - z) < (c.r || 0.5) + 0.5)) continue; if (a.name === 'city' && slopeAt(x, z) > 0.6) continue; return { x, z }; } return { why: 'There is no room for a fire here.' }; }
+  const unlit = f => { if (f.L && f.L.L.position.distanceTo(f.at) < 0.1) f.L.w = 0.001; f.L = null; };
+  function douse() { const f = TL.fire; if (!f) return; TL.fire = null; f.g.removeFromParent(); unlit(f); const i = f.area.spots.indexOf(f.spot); if (i >= 0) f.area.spots.splice(i, 1); if (window.COOKING.open) COOKING.redraw(); }
+  TL.build = () => { const need = FIRE.find(can), p = place(); if (!need) return 'You need three branches and two stones, or a bundle of firewood.'; if (p.why) return p.why; for (const id in need) takeItem(id, need[id]); douse();
+    const A = AREA, y = groundAt(p.x, p.z), g = new THREE.Group(); g.position.set(p.x, y, p.z); const wood = new THREE.MeshStandardMaterial({ color: 0x4a3220, roughness: 0.95 }), ash = new THREE.MeshStandardMaterial({ color: 0x1c1816, roughness: 1 }), st = new THREE.MeshStandardMaterial({ color: 0x77736a, roughness: 0.95 }), iron = new THREE.MeshStandardMaterial({ color: TL.tier('pot') > 0 ? 0x2c2e32 : 0x9a5636, roughness: 0.7, metalness: TL.tier('pot') > 0 ? 0.6 : 0 });
+    const put = (geo, m, pos, sc, rot) => { const o = new THREE.Mesh(geo, m); o.position.set(...pos); if (sc) o.scale.set(...sc); if (rot) o.rotation.set(...rot); o.castShadow = o.receiveShadow = true; o.userData.noOutline = true; g.add(o); return o; };
+    put(new THREE.CylinderGeometry(0.42, 0.46, 0.04, 18), ash, [0, 0.02, 0]); for (let i = 0; i < 10; i++) { const b = i / 10 * 6.283; put(new THREE.DodecahedronGeometry(0.12 + (i % 3) * 0.015, 0), st, [Math.cos(b) * 0.5, 0.06, Math.sin(b) * 0.5], [1, 0.8, 1], [i, i * 2, 0]); }
+    for (let i = 0; i < 6; i++) { const b = i / 6 * 6.283, q = new THREE.Quaternion().setFromUnitVectors(new V3(0, 1, 0), new V3(-Math.cos(b) * 0.3, 0.34, -Math.sin(b) * 0.3).normalize()); put(new THREE.CylinderGeometry(0.035, 0.05, 0.52, 7), wood, [Math.cos(b) * 0.19, 0.17, Math.sin(b) * 0.19]).quaternion.copy(q); }
+    const pot = new THREE.Group(); g.add(pot); for (let i = 0; i < 3; i++) { const b = i / 3 * 6.283 + 0.4, v = new V3(Math.cos(b) * 0.62, 0, Math.sin(b) * 0.62), o = put(new THREE.CylinderGeometry(0.02, 0.026, 1.42, 6), wood, [v.x * 0.5, 0.63, v.z * 0.5]); o.quaternion.setFromUnitVectors(new V3(0, 1, 0), new V3(-v.x, 1.26, -v.z).normalize()); pot.add(o); }
+    pot.add(put(new THREE.CylinderGeometry(0.006, 0.006, 0.4, 4), ash, [0, 1.06, 0]), put(new THREE.LatheGeometry([[0, 0], [0.12, 0.01], [0.18, 0.08], [0.17, 0.18], [0.14, 0.22], [0.16, 0.24], [0.15, 0.24], [0.13, 0.21], [0, 0.2]].map(q => new THREE.Vector2(...q)), 20), iron, [0, 0.62, 0])); pot.visible = TL.has('pot');
+    const fl = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.7, 8), new THREE.MeshBasicMaterial({ color: 0xffa030, transparent: true, opacity: 0.85 })); fl.position.set(0, 0.42, 0); fl.userData.noOutline = true; g.add(fl);
+    (A.name === 'city' ? CITY : A.group).add(g); g.updateMatrixWorld(true); try { if (window.FLAMES3D) FLAMES3D.fix(g); } catch (e) { console.warn(e); }
+    const spot = { p: new V3(p.x, 0, p.z), r: 2.1, can: () => !!TL.fire && !COOKING.open, label: () => TL.has('pot') ? 'Cook or brew at the fire' : 'Cook at the fire', go: () => COOKING.open_('cook') }; A.spots.push(spot);
+    TL.fire = { g, pot, area: A, x: p.x, z: p.z, spot, until: nowS() + BURN, at: new V3(p.x, y + 0.8, p.z), L: null }; PL.yaw = Math.atan2(p.x - PL.pos.x, p.z - PL.pos.z); toast('You build a campfire.'); return 'The fire catches. You can cook here now.'; };
+  TL.nearFire = () => { if (TL.fire && TL.fire.area === AREA && Math.hypot(TL.fire.x - PL.pos.x, TL.fire.z - PL.pos.z) < 3.6) return true; const c = window.REST && REST.camp; return !!(c && c.flame && AREA.name === 'city' && Math.hypot(c.x - PL.pos.x, c.z - PL.pos.z) < 4.5); };
+  // why a dish or a draught can't be made here (empty when it can)
+  TL.why = m => !TL.nearFire() ? 'You need a lit campfire beside you. Build one on the CRAFT page.' : m === 'brew' && !TL.has('pot') ? 'You need a pot over the fire to brew. Make a clay pot on the CRAFT page, or an iron one at the forge.' : '';
+  setInterval(() => { const f = TL.fire; if (!f) return; if (nowS() > f.until) { douse(); toast('Your campfire has burned out.'); return; } f.pot.visible = TL.has('pot'); if (f.area !== AREA || Math.hypot(f.x - PL.pos.x, f.z - PL.pos.z) > 35) { unlit(f); return; }
+    if (K && K.light && (!f.L || f.L.w <= 0 || f.L.L.position.distanceTo(f.at) > 0.1)) f.L = K.light(f.at, 0xff9a40, 4, 11, 900); }, 700);
+})();
+
+// ================= THE MAGE'S ELEMENTALS: fire, stone, ice and storm, called out of the grimoire =================
+// They fight with the same wits as the druid's beasts (classes.js tickMinion). Each is a body of separate pieces hung on a small set of
+// joints, so they come apart when they fall and other players see them too. Handle: window.ELEM
+(function () {
+  if (!window.GRIM || !window.MAGEX || !window.CLASSX || !window.SCULPT) return;
+  const K = CLASSX.K, FX = GRIM.FX, CS = K.CS, MT = K.MT, S = SCULPT, PI = Math.PI, SIDES = [1, -1], EL = window.ELEM = { err: [], parts: {} };
+  const isMage = () => CS.cls === 'mage', mine = () => K.alive().filter(m => m.elem), rnd = (a, b) => a + Math.random() * (b - a), sm = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); }, mix = (a, b, k) => a + (b - a) * k;
+  const COL = { fire: 0xff7a2a, stone: 0xd8a050, frost: 0x8ad8ff, storm: 0xb8b0ff };
+
+  // ---------- carved pieces: [part](chisel), each around its own joint ----------
+  const rock = (c, cd, cl, g, mossy) => {
+    const M = { c, mat: 'bone', k: 0.008, n: [0.07, 17, 0.8], rigid: 1 }, gl = { c: g, mat: 'glow', k: 0.003, rigid: 1, v: 'g' };
+    const seam = (C, L, r = 0.016) => { for (const [a, b] of L) C.rc('w', a, b, r, r * 0.35, gl); };
+    const moss = (C, L) => { if (!mossy) return; C.with({ op: 'paint', c: 0x3c5216, k: 0.06, a1: 1 }, () => { for (const [p, r] of L) C.el('w', p, r); }); };
+    return {
+      torso(C) {
+        C.with(M, () => {
+          C.bx('w', [0, -0.02, 0], [0.17, 0.11, 0.14], 0.05, { c: cd }); C.el('w', [0, 0.14, 0], [0.16, 0.14, 0.14], { c: cd }); C.bx('w', [0, 0.4, 0.02], [0.3, 0.18, 0.19], 0.06, {}, [0.12, 0, 0.05]);
+          C.bx('w', [0.16, 0.52, -0.06], [0.2, 0.13, 0.18], 0.05, { c: cl }, [0.1, 0.3, -0.25]); C.bx('w', [-0.17, 0.5, -0.06], [0.19, 0.14, 0.17], 0.05, {}, [0, -0.3, 0.3]); C.el('w', [0, 0.5, -0.17], [0.2, 0.17, 0.12], { c: cd });
+          C.bx('w', [0.12, 0.36, 0.17], [0.11, 0.11, 0.06], 0.03, { c: cl }, [0, 0.25, -0.2]); C.bx('w', [-0.13, 0.34, 0.17], [0.1, 0.12, 0.06], 0.03, {}, [0, -0.25, 0.25]); C.bx('w', [0, 0.16, 0.12], [0.09, 0.08, 0.06], 0.03, { c: cl });
+        });
+        C.el('w', [0, 0.37, 0.21], [0.055, 0.07, 0.045], gl);
+        seam(C, [[[0.02, 0.43, 0.22], [0.08, 0.5, 0.17]], [[-0.02, 0.43, 0.22], [-0.1, 0.49, 0.16]], [[0, 0.31, 0.23], [0.02, 0.2, 0.19]], [[0.02, 0.3, 0.23], [0.1, 0.23, 0.2]], [[-0.02, 0.3, 0.23], [-0.11, 0.22, 0.19]]]);
+        moss(C, [[[0.2, 0.62, -0.06], [0.24, 0.1, 0.22]], [[-0.22, 0.6, -0.08], [0.22, 0.1, 0.2]], [[0.05, 0.5, -0.28], [0.16, 0.12, 0.06]]]);
+      },
+      head(C) {
+        C.with(M, () => { C.bx('w', [0, 0.08, 0], [0.11, 0.11, 0.11], 0.04); C.bx('w', [0, 0.15, 0.07], [0.125, 0.035, 0.06], 0.02, { c: cl }, [0.25, 0, 0]); C.bx('w', [0, -0.01, 0.06], [0.085, 0.045, 0.07], 0.02, { c: cd }); C.both(s => C.bx('w', [0.1 * s, 0.06, 0.02], [0.03, 0.07, 0.06], 0.015, { c: cd }, [0, 0, 0.15 * s])); });
+        C.both(s => C.el('w', [0.047 * s, 0.1, 0.108], [0.025, 0.013, 0.02], gl, [0, 0, 0.22 * s])); moss(C, [[[0, 0.2, 0], [0.12, 0.04, 0.12]]]);
+      },
+      ua(C) { C.with(M, () => { C.bx('w', [0.03, 0.02, 0], [0.16, 0.14, 0.15], 0.05, { c: cl }, [0.2, 0.2, -0.3]); C.el('w', [0.02, -0.18, 0], [0.085, 0.13, 0.09], { c: cd }); C.bx('w', [0.03, -0.27, 0.01], [0.09, 0.08, 0.09], 0.03, {}, [0.3, 0.2, 0]); }); seam(C, [[[0.05, -0.1, 0.09], [0.02, -0.22, 0.09]]]); moss(C, [[[0.04, 0.15, 0], [0.2, 0.09, 0.17]]]); },
+      fa(C) {
+        C.with(M, () => {
+          C.bx('w', [0, -0.1, 0], [0.11, 0.13, 0.11], 0.04, {}, [0, 0.4, 0.1]); C.bx('w', [0.02, -0.3, 0.01], [0.15, 0.13, 0.14], 0.05, { c: cl }, [0.2, 0.3, 0.1]); C.bx('w', [0.11, -0.2, -0.04], [0.06, 0.11, 0.08], 0.03, { c: cd }, [0.2, 0, -0.25]);
+          for (let i = 0; i < 4; i++) C.bx('w', [-0.09 + i * 0.062, -0.43 + Math.abs(i - 1.5) * 0.012, 0.05], [0.032, 0.055, 0.06], 0.02, { c: i % 2 ? cd : c }, [0.4, 0, 0]);
+          C.bx('w', [-0.14, -0.36, 0.07], [0.035, 0.065, 0.04], 0.02, { c: cd }, [0.5, 0, 0.5]);
+        });
+        seam(C, [[[-0.03, -0.17, 0.12], [0.03, -0.29, 0.15]], [[0.03, -0.29, 0.15], [-0.04, -0.36, 0.14]]]);
+      },
+      th(C) { C.with(M, () => { C.bx('w', [0.01, -0.12, 0], [0.12, 0.15, 0.12], 0.05, {}, [0, 0.3, 0.06]); C.el('w', [0, -0.3, 0.01], [0.09, 0.1, 0.09], { c: cd }); }); },
+      sn(C) { C.with(M, () => { C.bx('w', [0, -0.02, 0.03], [0.1, 0.09, 0.09], 0.04, { c: cl }); C.bx('w', [0, -0.22, 0], [0.125, 0.15, 0.125], 0.05, {}, [0, 0.5, 0]); C.bx('w', [0.01, -0.39, 0.05], [0.145, 0.055, 0.18], 0.04, { c: cd }, [0, 0.15, 0]); }); moss(C, [[[0, -0.34, 0.14], [0.12, 0.04, 0.08]]]); },
+      // what a body without legs trails below it
+      tail(C) {
+        C.with(M, () => { for (const [x, y, z, r, rx, rz] of [[0.1, -0.15, 0.06, 0.085, 0.3, 0.2], [-0.11, -0.2, 0.0, 0.08, -0.2, -0.3], [0.02, -0.28, -0.1, 0.075, 0.4, 0.1], [0.06, -0.38, 0.03, 0.06, 0.2, -0.4], [-0.05, -0.46, -0.02, 0.048, 0.5, 0.2], [0.02, -0.57, 0.02, 0.034, 0.1, 0.5]]) C.bx('w', [x, y, z], [r, r * 1.35, r * 0.8], r * 0.35, { c: y < -0.3 ? cd : c }, [rx, x * 4, rz]); });
+        seam(C, [[[0.1, -0.06, 0.12], [0.1, -0.22, 0.13]], [[-0.1, -0.12, 0.07], [-0.12, -0.28, 0.06]], [[0.06, -0.32, 0.08], [0.06, -0.44, 0.07]]], 0.02);
+      },
+      horns(C) { C.with(M, () => C.both(s => C.cv('w', [[0.08 * s, 0.13, 0], [0.17 * s, 0.19, -0.02], [0.2 * s, 0.31, 0.02], [0.16 * s, 0.4, 0.06]], 0.045, 0.008, { c: cd, c2: g, k: 0.01 }, 6))); },
+    };
+  };
+  const CARVE = { stone: rock(0x52473a, 0x2c261f, 0x6e5f4a, 0xd88a18, true), fire: rock(0x241a16, 0x15100e, 0x32251e, 0xd84a08), storm: rock(0x3c4254, 0x262b3a, 0x525a70, 0x8a9cff) };
+  // thunderhead: heaped cloud, dark below and pale on top, with lightning in the folds
+  { const ST = CARVE.storm, M = { c: 0x3a4058, mat: 'bone', k: 0.022, n: [0.012, 14, 0.5], rigid: 1 }, gl = { c: 0x9aa8ff, mat: 'glow', k: 0.003, rigid: 1, v: 'g' }, dk = 0x20243a, md = 0x3a4058, lt = 0x69718c;
+    const heap = (C, L) => C.with(M, () => { for (const [x, y, z, q, c] of L) C.el('w', [x, y, z], [q, q * 0.86, q], { c }); }), fork = (C, pts) => { for (let i = 1; i < pts.length; i++) C.rc('w', pts[i - 1], pts[i], 0.017 - i * 0.002, 0.013 - i * 0.002, gl); };
+    ST.torso = C => {
+      heap(C, [[0, 0.0, 0, 0.17, dk], [0, 0.14, 0.02, 0.19, dk], [0.11, 0.2, 0.05, 0.14, dk], [-0.12, 0.2, 0.04, 0.14, dk], [0, 0.36, 0, 0.25, md], [0.2, 0.4, 0.04, 0.17, md], [-0.2, 0.4, 0.04, 0.17, md], [0.1, 0.34, 0.17, 0.13, md], [-0.11, 0.36, 0.17, 0.12, md], [0, 0.26, 0.17, 0.1, dk], [0.15, 0.3, -0.13, 0.15, dk], [-0.16, 0.32, -0.13, 0.14, dk], [0, 0.42, -0.2, 0.17, md], [0.28, 0.52, -0.03, 0.14, lt], [-0.28, 0.52, -0.03, 0.14, lt], [0.14, 0.56, -0.08, 0.14, lt], [-0.15, 0.57, -0.08, 0.13, lt], [0, 0.58, -0.17, 0.13, lt], [0.2, 0.47, 0.13, 0.1, lt], [-0.19, 0.48, 0.13, 0.1, lt]]);
+      fork(C, [[0.02, 0.43, 0.25], [-0.05, 0.34, 0.29], [0.03, 0.28, 0.28], [-0.03, 0.16, 0.215], [0.02, 0.08, 0.19]]); fork(C, [[0.02, 0.43, 0.25], [0.11, 0.42, 0.28], [0.17, 0.35, 0.24]]); fork(C, [[-0.05, 0.34, 0.29], [-0.14, 0.38, 0.28], [-0.22, 0.34, 0.2]]);
+    };
+    ST.ua = C => { heap(C, [[0.02, 0.04, 0, 0.16, md], [0.08, 0.12, 0.02, 0.11, lt], [-0.02, 0.12, -0.06, 0.1, lt], [0.09, 0.01, 0.08, 0.09, md], [0.05, 0.02, -0.1, 0.1, dk], [0.02, -0.13, 0, 0.12, md], [0.05, -0.2, 0.05, 0.08, dk], [0.01, -0.27, 0, 0.095, dk], [0.0, -0.37, 0.01, 0.075, dk]]); fork(C, [[0.08, 0.02, 0.17], [0.03, -0.1, 0.125], [0.06, -0.18, 0.13]]); };
+    ST.tail = C => { const L = []; for (let i = 0; i < 46; i++) { const k = i / 45, a = k * 17, w = 0.17 * (1 - k) + 0.03; L.push([Math.cos(a) * w, 0.02 - k * 0.94, Math.sin(a) * w, 0.11 * (1 - k) + 0.035, i % 5 < 2 ? lt : i % 2 ? md : dk]); } heap(C, L); C.with(M, () => C.rc('w', [0, 0, 0], [0, -0.92, 0], 0.17, 0.03, { c: dk })); };
+  }
+  const WANT = { stone: ['torso', 'head', 'ua', 'fa', 'th', 'sn'], fire: ['torso', 'head+horns', 'ua', 'fa', 'tail'], storm: ['torso', 'head', 'ua', 'fa', 'tail'] };
+  const jobs = {}; let chain = Promise.resolve();
+  EL.carve = kind => {
+    if (!WANT[kind] || jobs[kind]) return jobs[kind]; const out = EL.parts[kind] = {};
+    return jobs[kind] = chain = chain.then(async () => { for (const w of WANT[kind]) { const names = w.split('+'), C = new S.Chisel({ w: new THREE.Matrix4() }); C.vols = [{ id: 'b', cell: 0.0135 }, { id: 'g', cell: 0.0075 }]; C.mott = [0.6]; for (const n of names) CARVE[kind][n](C); out[names[0]] = (await S.bake(C, [1.15])).geos[0]; } }).catch(e => { EL.err.push(kind + ': ' + e.stack); console.warn('elementals', e); });
+  };
+
+  // ---------- ice: clusters of cut crystal ----------
+  const crystal = L => {
+    const pos = [], nor = [], col = [], q = new THREE.Quaternion(), U = new V3(0, 1, 0), d = new V3(), c = new THREE.Color(), lo = new THREE.Color(0x2f7fb4), hi = new THREE.Color(0xe4f6ff);
+    for (const [x, y, z, dx, dy, dz, r, r0 = 0.7] of L) {
+      const len = Math.hypot(dx, dy, dz), gs = [new THREE.CylinderGeometry(r, r * r0, len * 0.62, 6, 1), new THREE.ConeGeometry(r, len * 0.38, 6, 1)]; gs[0].translate(0, len * 0.31, 0); gs[1].translate(0, len * 0.81, 0); q.setFromUnitVectors(U, d.set(dx, dy, dz).normalize());
+      for (const g0 of gs) { const g = g0.toNonIndexed(); g.computeVertexNormals(); const a = g.attributes.position, n = g.attributes.normal, v = new V3(); for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i); c.copy(lo).lerp(hi, Math.pow(Math.max(0, Math.min(1, v.y / len)), 1.2)); col.push(c.r, c.g, c.b); v.applyQuaternion(q); pos.push(x + v.x, y + v.y, z + v.z); v.fromBufferAttribute(n, i).applyQuaternion(q); nor.push(v.x, v.y, v.z); } }
+    }
+    const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); G.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); return G;
+  };
+  const ICEM = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.14, metalness: 0.15, emissive: 0x1a5f96, emissiveIntensity: 0.32 });
+  let ICE = null; const ice = () => ICE || (ICE = {
+    torso: crystal([[0, -0.14, 0, 0, 0.5, 0, 0.17], [0, 0.12, 0.02, 0, 0.62, 0.02, 0.27, 0.55], [0.1, 0.16, 0.06, 0.22, 0.46, 0.06, 0.17], [-0.1, 0.16, 0.06, -0.22, 0.46, 0.06, 0.17], [0.08, 0.1, 0.1, 0.05, 0.4, 0.12, 0.11], [-0.08, 0.1, 0.1, -0.05, 0.4, 0.12, 0.11], [0.2, 0.46, -0.08, 0.26, 0.42, -0.18, 0.09], [-0.2, 0.46, -0.08, -0.26, 0.42, -0.18, 0.09], [0.1, 0.48, -0.14, 0.1, 0.56, -0.26, 0.085], [-0.1, 0.48, -0.14, -0.1, 0.5, -0.26, 0.085], [0, 0.34, -0.16, 0, 0.36, -0.4, 0.08], [0.12, 0.02, 0.02, 0.1, -0.2, 0.06, 0.1], [-0.12, 0.02, 0.02, -0.1, -0.2, 0.06, 0.1], [0, 0, 0.08, 0, -0.26, 0.06, 0.08]]),
+    head: crystal([[0, 0, 0, 0, 0.26, 0, 0.11, 0.6], [0, 0.02, 0.05, 0, 0.02, 0.1, 0.07], [0.04, 0.15, 0, 0.1, 0.3, -0.12, 0.045], [-0.04, 0.15, 0, -0.1, 0.3, -0.12, 0.045], [0, 0.17, -0.02, 0, 0.36, -0.1, 0.05], [0.07, 0.11, -0.02, 0.2, 0.16, -0.1, 0.035], [-0.07, 0.11, -0.02, -0.2, 0.16, -0.1, 0.035], [0, 0.0, 0.06, 0, -0.16, 0.05, 0.05]]),
+    ua: crystal([[0, 0.06, 0, 0.02, -0.46, 0, 0.1], [0.02, -0.04, 0, 0.16, 0.28, -0.04, 0.1], [0.06, -0.02, 0.05, 0.24, 0.12, 0.06, 0.07], [0.02, -0.02, -0.06, 0.12, 0.2, -0.16, 0.06]]),
+    fa: crystal([[0, 0.06, 0, 0, -0.36, 0, 0.1], [0, -0.06, 0, 0.02, -0.44, 0.04, 0.14], [0.04, -0.08, 0.02, 0.12, -0.4, 0.06, 0.07], [-0.05, -0.1, 0.04, -0.07, -0.38, 0.12, 0.06], [0.06, -0.12, -0.03, 0.2, 0.16, -0.1, 0.05], [0.05, -0.04, -0.03, 0.16, 0.16, -0.1, 0.045], [0, -0.14, -0.06, 0.02, -0.3, -0.12, 0.06]]),
+    th: crystal([[0, 0.06, 0, 0.01, -0.44, 0.02, 0.13], [0.06, -0.02, 0.03, 0.06, -0.26, 0.06, 0.07], [0, 0, -0.06, 0, -0.28, -0.04, 0.07]]),
+    sn: crystal([[0, 0.05, 0, 0, -0.46, 0, 0.12], [0, -0.02, 0.06, 0, 0.16, 0.08, 0.06], [0.06, -0.3, 0.02, 0.08, -0.13, 0.18, 0.08], [-0.05, -0.3, 0.02, -0.07, -0.13, 0.18, 0.08], [0, -0.3, -0.04, 0, -0.13, -0.12, 0.08]]),
+  });
+
+  // ---------- storm: a whirling skirt of wind ----------
+  const WINDT = FX.canvasTex(256, 128, (g, w, h) => { let sd = 5; const rn = () => (sd = (sd * 16807) % 2147483647) / 2147483647; for (let i = 0; i < 150; i++) { const x = rn() * w, y = rn() * h, l = 40 + rn() * 120, t = 1 + rn() * 5, a = 0.1 + rn() * 0.35; for (const o of [0, -w]) { const gr = g.createLinearGradient(x + o, 0, x + o + l, 0); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.6, `rgba(255,255,255,${a})`); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.beginPath(); g.ellipse(x + o + l / 2, y, l / 2, t, 0.05, 0, 7); g.fill(); } } });
+  WINDT.wrapS = WINDT.wrapT = THREE.RepeatWrapping;
+  const windM = (c, op, k) => { const t = WINDT.clone(); t.needsUpdate = true; t.repeat.set(k, 1); return new THREE.MeshBasicMaterial({ map: t, color: c, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false }); };
+  const lathe = (pts, n = 28) => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), n);
+  let WM = null; const wind = () => WM || (WM = {
+    m: [windM(0x6c7494, 0.95, 2), windM(0xa8b4dc, 0.8, 3), windM(0xe8ecff, 0.6, 2)],
+    skirt: [lathe([[0.06, 0], [0.16, 0.15], [0.22, 0.4], [0.3, 0.7], [0.34, 0.95], [0.24, 1.1]]), lathe([[0.12, 0.02], [0.28, 0.2], [0.3, 0.5], [0.42, 0.8], [0.44, 1.0]]), lathe([[0.3, 0.02], [0.5, 0.1], [0.42, 0.22]])],
+    chestW: lathe([[0.2, -0.08], [0.31, 0.12], [0.42, 0.36], [0.42, 0.5], [0.24, 0.64]]),
+    armW: lathe([[0.1, -0.44], [0.16, -0.2], [0.21, 0], [0.13, 0.13]], 16), shard: new THREE.OctahedronGeometry(0.06, 0), slate: new THREE.MeshStandardMaterial({ color: 0x4a5268, roughness: 0.8, flatShading: true }),
+  });
+
+  // ---------- the rig ----------
+  const G = (p, x = 0, y = 0, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); p.add(g); return g; };
+  const put = (p, geo, mat, sh = true) => { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = sh; m.userData.noOutline = m.userData.char = true; m.raycast = () => {}; p.add(m); return m; };
+  const flame = (p, r, h, x, y, z) => { const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 8), new THREE.MeshBasicMaterial({ color: 0xffa030, transparent: true, opacity: 0.49 })); m.position.set(x, y + h / 2, z); m.userData.noOutline = true; p.add(m); return m; };
+  const eyes = (p, c, x, y, z, s) => { for (const k of SIDES) { const e = K.glowSprite(c, s, 0.9); e.position.set(x * k, y, z); p.add(e); } };
+  const D = { fire: { legs: 0, hip: 0.98, sh: [0.4, 0.5], s: 1.12 }, stone: { legs: 1, hip: 0.86, sh: [0.46, 0.5], s: 1.4 }, frost: { legs: 1, hip: 0.86, sh: [0.4, 0.5], s: 1.2 }, storm: { legs: 0, hip: 1.02, sh: [0.46, 0.46], s: 1.15 } };
+  function build(kind, big) {
+    const d = D[kind], root = new THREE.Group(), R = { kind, root, d, ua: {}, fa: {}, th: {}, sn: {}, spin: [] }, body = R.body = G(root, 0, d.hip, 0), sp = R.spine = G(body); R.head = G(sp, 0, kind === 'stone' ? 0.6 : 0.66, kind === 'stone' ? 0.12 : 0.05);
+    for (const s of SIDES) { R.ua[s] = G(sp, d.sh[0] * s, d.sh[1], 0); R.ua[s].rotation.order = 'ZXY'; R.fa[s] = G(R.ua[s], 0.02 * s, -0.4, 0); if (d.legs) { R.th[s] = G(body, 0.18 * s, -0.04, 0); R.sn[s] = G(R.th[s], 0, -0.38, 0); } }
+    if (kind === 'fire') { flame(body, 0.34, 0.95, 0, -0.8, 0); flame(sp, 0.2, 0.7, 0, 0.42, -0.2); for (const s of SIDES) { flame(R.ua[s], 0.14, 0.5, 0.06 * s, 0.06, 0); flame(R.fa[s], 0.13, 0.42, 0, -0.42, 0.02); } flame(R.head, 0.13, 0.5, 0, 0.13, -0.03); eyes(R.head, 0xffd070, 0.047, 0.1, 0.13, 0.12); if (window.FLAMES3D) FLAMES3D.fix(root); }
+    if (kind === 'stone') eyes(R.head, 0xffc050, 0.047, 0.1, 0.13, 0.1);
+    if (kind === 'frost') { const I = ice(); put(sp, I.torso, ICEM); put(R.head, I.head, ICEM); eyes(R.head, 0xbfeaff, 0.045, 0.11, 0.1, 0.13); for (const s of SIDES) for (const n of ['ua', 'fa', 'th', 'sn']) put(R[n][s], I[n], ICEM).scale.x = s; const c = K.glowSprite(0x7ad0ff, 0.7, 0.4); c.position.set(0, 0.36, 0.2); sp.add(c); }
+    if (kind === 'storm') {
+      const w = wind(), low = G(root), spin = (p, g, m, v) => { const o = put(p, g, m, false); o.userData.w = v; R.spin.push(o); }; w.skirt.forEach((g, i) => spin(low, g, w.m[i], [5, -3.4, 7][i])); spin(sp, w.chestW, w.m[1], 4); for (const s of SIDES) { spin(R.ua[s], w.armW, w.m[0], -6 * s); }
+      R.orb = G(sp, 0, 0.1, 0); for (let i = 0; i < 7; i++) { const m = put(R.orb, w.shard, w.slate), a = i / 7 * 6.283, r = 0.62 + (i % 2) * 0.12; m.position.set(Math.cos(a) * r, (i % 3) * 0.2 - 0.1, Math.sin(a) * r); m.scale.set(0.8, 1.6 + (i % 3) * 0.5, 0.7); m.rotation.set(i, i * 2, i); }
+      const c = R.core = K.glowSprite(0xa8b4ff, 0.75, 0.75); c.position.set(0, 0.32, 0.1); sp.add(c); eyes(R.head, 0xd8e0ff, 0.047, 0.1, 0.13, 0.15);
+    }
+    const wear = () => { const P = EL.parts[kind], M = S.matFor(0xffffff); for (const [n, j] of [['torso', sp], ['head', R.head], ['tail', body]]) if (P[n]) put(j, P[n], M); for (const s of SIDES) for (const n of ['ua', 'fa', 'th', 'sn']) if (P[n] && R[n][s]) { const k = kind === 'storm' && n === 'fa' ? 0.85 : 1; put(R[n][s], P[n], M).scale.set(k * s, k, k); } };
+    if (WANT[kind]) EL.carve(kind).then(() => { try { wear(); } catch (e) { EL.err.push(String(e)); } });
+    root.scale.setScalar(d.s * (big ? 1.18 : 1)); R.h = 1.9 * root.scale.y; return R;
+  }
+
+  // ---------- how they move ----------
+  function anim(m, dt, t) {
+    const R = m.R, d = R.d, T = m.T, k = m.mb, ph = m.phase * (d.legs ? 0.62 : 0.4), sd = t + m.seed * 5, A = m.atk, b = R.body, br = Math.sin(sd * 1.6);
+    if (m._g < 1) { m._g = Math.min(1, m._g + dt / 0.9); const g = m._g; m.g.scale.setScalar(m._s0 * mix(0.15, 1, 1 - Math.pow(1 - g, 3)) * (1 + 0.1 * Math.sin(g * PI))); }
+    const sp = R.spine.rotation; sp.set(0.05 + 0.02 * br + (d.legs ? 0.1 : 0.24) * k, 0.1 * Math.sin(ph) * k * d.legs, 0); R.head.rotation.set(-0.04 - 0.12 * k, 0.16 * Math.sin(sd * 0.6) * (m.aggro ? 0.2 : 1), 0); b.rotation.z = 0;
+    if (d.legs) { b.position.y = d.hip - 0.02 + 0.045 * Math.abs(Math.cos(ph)) * k; b.rotation.z = 0.05 * Math.sin(ph) * k; for (const s of SIDES) { const p = ph + (s > 0 ? 0 : PI); R.th[s].rotation.x = -0.58 * Math.sin(p) * k - 0.06; R.th[s].rotation.z = 0.06 * s - b.rotation.z; R.sn[s].rotation.x = 0.1 + Math.max(0, Math.cos(p)) * 0.75 * k; } }
+    else { b.position.y = d.hip + 0.07 * Math.sin(sd * 1.9); b.rotation.z = 0.05 * Math.sin(sd * 1.1); }
+    let wind = 0, hit = 0, rec = 0; if (A) { wind = sm(0, T.hitAt * 0.78, A.t); hit = sm(T.hitAt * 0.78, T.hitAt * 1.02, A.t); rec = sm(T.hitAt * 1.25, T.atkDur, A.t); if (A.sd == null) { m._ak = -(m._ak || 1); A.sd = m._ak; } } const on = A ? 1 - rec : 0;
+    for (const s of SIDES) {
+      const p = ph + (s > 0 ? PI : 0); let x = (d.legs ? -0.5 * Math.sin(p) * k : 0.35 * k) + 0.06 * Math.sin(sd * 1.4 + s), z = (0.2 + 0.03 * br + (d.legs ? 0 : 0.1)) * s, f = -0.35 - 0.12 * k;
+      if (A) { const w = T.slam || T.shoot || s === A.sd ? 1 : 0.25; let ax, az, af; if (T.shoot) { ax = mix(mix(x, -2.3, wind), -1.45, hit); af = mix(mix(f, -0.7, wind), -0.05, hit); az = mix(0.45, 0.1, hit) * s; } else { ax = mix(mix(x, -2.65, wind), T.slam ? -0.55 : -0.2, hit); af = mix(mix(f, -0.75, wind), -0.1, hit); az = mix(z, -0.1 * s, hit); } x = mix(x, ax, w * on); z = mix(z, az, w * on); f = mix(f, af, w * on); }
+      R.ua[s].rotation.set(x, 0, z); R.fa[s].rotation.set(f, 0, 0);
+    }
+    if (A) { sp.x += (-0.22 * wind * (1 - hit) + (T.shoot ? 0.12 : T.slam ? 0.5 : 0.32) * hit) * on; if (!T.slam && !T.shoot) sp.y += A.sd * (0.35 * wind - 0.8 * hit) * on; }
+    for (const w of R.spin) w.rotation.y += w.userData.w * dt; if (R.orb) R.orb.rotation.y += dt * 1.4; if (R.core) R.core.material.opacity = 0.65 + 0.15 * Math.sin(sd * 3);
+    // what comes off them
+    if (!m.g.visible) return; const P = m.pos, s0 = m.g.scale.x;
+    if (R.kind === 'fire' && Math.random() < dt * 7) K.puff(new V3(P.x + rnd(-0.35, 0.35), P.y + rnd(0.4, 1.9) * s0, P.z + rnd(-0.35, 0.35)), { c: 0xffa040, s0: 0.07, s1: 0.01, life: 1, v: new V3(rnd(-0.3, 0.3), 1.1, rnd(-0.3, 0.3)) });
+    if (R.kind === 'frost' && Math.random() < dt * 5) K.puff(new V3(P.x + rnd(-0.5, 0.5), P.y + rnd(0.2, 1.4), P.z + rnd(-0.5, 0.5)), { c: 0xdff2ff, s0: 0.22, s1: 0.5, life: 1.3, v: new V3(0, -0.3, 0), op: 0.16, normal: true });
+    if (R.kind === 'stone' && k > 0.5) { const q = Math.floor(ph / PI); if (q !== m._st) { m._st = q; for (let i = 0; i < 4; i++) K.puff(new V3(P.x + rnd(-0.3, 0.3), P.y + 0.08, P.z + rnd(-0.3, 0.3)), { c: 0x7a6a54, s0: 0.2, s1: 0.5, life: 0.7, v: new V3(rnd(-0.6, 0.6), 0.5, rnd(-0.6, 0.6)), op: 0.3, normal: true }); } }
+    if (R.kind === 'storm') { m._z = (m._z || 1) - dt; if (m._z <= 0) { m._z = rnd(0.5, 1.3); m.g.updateMatrixWorld(true); const a = R.core.getWorldPosition(new V3()), h = R.fa[Math.random() < 0.5 ? 1 : -1].localToWorld(new V3(0, -0.3, 0)), mid = a.clone().lerp(h, 0.5).add(new V3(rnd(-0.15, 0.15), rnd(-0.1, 0.25), rnd(-0.15, 0.15))); FX.beam(a, mid, 0xb8c4ff, 0.014, 0.16); FX.beam(mid, h, 0xb8c4ff, 0.014, 0.16); } }
+  }
+  // it comes apart where it stands
+  function death(e, dt) {
+    e.dt = (e.dt || 0) + dt; if (e._ed) { if (e.dt > 0.2) { e.g.visible = false; e.gone = true; } return; }
+    e._ed = true; const R = e.R, P = e.pos, c = COL[R.kind], par = e.g.parent || scene, hard = R.kind !== 'storm' && !e._quick && e.g.visible; e.g.updateMatrixWorld(true);
+    for (let i = 0; i < 12; i++) K.puff(new V3(P.x + rnd(-0.4, 0.4), P.y + rnd(0.3, 1.8), P.z + rnd(-0.4, 0.4)), { c, s0: 0.3, s1: 0.03, life: 0.8, v: new V3(rnd(-1, 1), rnd(0.3, 1.6), rnd(-1, 1)) });
+    if (hard) for (const j of [R.spine, R.head, R.body, ...SIDES.flatMap(s => [R.ua[s], R.fa[s], R.th[s], R.sn[s]])]) for (const m of j ? j.children.filter(o => o.isMesh && !o.userData.fire3d) : []) {
+      par.attach(m); const v = new V3(rnd(-1.4, 1.4), rnd(0.6, 2.4), rnd(-1.4, 1.4)), w = new V3(rnd(-3, 3), rnd(-3, 3), rnd(-3, 3)), s0 = m.scale.clone();
+      K.fx(1.9, (k, dd) => { v.y -= 12 * dd; m.position.addScaledVector(v, dd); const g = K.gyA(m.position.x, m.position.z) + 0.14; if (m.position.y < g) { m.position.y = g; v.set(v.x * 0.4, Math.abs(v.y) * 0.22, v.z * 0.4); w.multiplyScalar(0.5); } m.rotation.x += w.x * dd; m.rotation.z += w.z * dd; m.scale.copy(s0).multiplyScalar(Math.max(0.01, 1 - sm(0.6, 1, k))); }, () => m.removeFromParent());
+    }
+    e.g.visible = false; const v = K.vfall(P); if (R.kind === 'stone') K.hiss(0.6, 500, 90, 0.25 * v, 0.7, 'lowpass'); else if (R.kind === 'frost') for (let i = 0; i < 5; i++) K.tone(1800 + Math.random() * 2000, 0.14, 'triangle', 0.02 * v, i * 0.04); else K.hiss(0.6, 2400, 300, 0.12 * v, 0.8);
+  }
+  const make = kind => (m, big) => { const R = build(kind, big); m.R = R; m.g = R.root; m.h = R.h; m.quad = true; m.elem = kind; m.drAnim = anim; m.drDeath = death; m._s0 = R.root.scale.x; m._g = 0; m.born = performance.now(); };
+
+  // ---------- what they are ----------
+  const lash = (m, e, dmg) => {
+    m.g.updateMatrixWorld(true); const mid = o => new V3(o.g.position.x, o.g.position.y + o.h * 0.6, o.g.position.z), seen = new Set([e]); let a = m.R.fa[1].localToWorld(new V3(0, -0.35, 0)), o = e, d = dmg;
+    for (let i = 0; i < (m.rk >= 2 ? 4 : 3) && o; i++) { const b = mid(o), c = o; FX.bolt(a, b, 0xb8c0ff, 0.26, { segs: 9, jag: 0.5, w: 0.05 }); damageEnemy(o, { def: { dmg: [d, d] }, npc: m, dmgFixed: d }, b); d = Math.max(1, Math.round(d * 0.7)); a = b; o = K.foesNear(c.g.position, 6).find(f => !f.dead && !seen.has(f) && !(f.folk && !f.hot)); if (o) seen.add(o); }
+    const v = K.vfall(m.pos); K.hiss(0.2, 5200, 1400, 0.14 * v, 1, 'highpass'); K.tone(90, 0.3, 'sawtooth', 0.03 * v, 0, 45);
+  };
+  Object.assign(MT, {
+    el_fire: { name: 'Emberheart', cost: 45, hp: 105, dmg: [12, 17], speed: 5.6, iq: 3, reach: 1.0, rad: 0.5, hitAt: 0.42, atkDur: 0.85, cd: 0.4, riseC: COL.fire, make: make('fire'), onHit: (m, e) => { MAGEX.ignite(e, K.scaled([4, 4], GRIM.pow(1))[0], 3); K.burst(new V3(e.g.position.x, e.g.position.y + e.h * 0.6, e.g.position.z), 0xff8a30, 8, 3, { s0: 0.2, life: 0.4 }); } },
+    el_stone: { name: 'Cairnwarden', cost: 50, hp: 300, dmg: [14, 20], speed: 3.5, iq: 3, reach: 1.15, rad: 0.75, slam: true, guard: true, armor: 0.35, hitAt: 0.75, atkDur: 1.45, cd: 1.0, riseC: COL.stone, make: make('stone') },
+    el_frost: { name: 'Rimeheart', cost: 50, hp: 180, dmg: [13, 18], speed: 4.3, iq: 3, reach: 1.1, rad: 0.58, guard: true, armor: 0.15, hitAt: 0.5, atkDur: 1.0, cd: 0.6, riseC: COL.frost, make: make('frost'), onHit: (m, e) => { K.slow(e, 2.5); if (!e.dead && Math.random() < 0.22) MAGEX.freeze(e, 1.4); } },
+    el_storm: { name: 'Galewrought', cost: 55, hp: 115, dmg: [13, 18], speed: 5.2, iq: 3, rad: 0.5, ranged: true, range: [5, 12], hitAt: 0.5, atkDur: 1.0, cd: 1.0, riseC: COL.storm, make: make('storm'), shoot: lash },
+  });
+
+  // ---------- calling them ----------
+  const limit = () => PROGX.PROG.lv >= 12 ? 2 : 1, CALL = () => [K.kp(0.4, [-0.3, 1.5, 0.14], [0.05, 1, 0.1], [[0.28, 1.78, 0.22], [0, 1, 0.3]], { lean: -0.14 }), K.kp(0.64, [-0.26, 1.0, 0.4], [0.05, 1, 0.3], [[0.26, 1.15, 0.5], [0, 1, 0.3]], { lean: 0.22, crouch: 0.12 }), { t: 1, p: K.GUARD() }];
+  const gone = m => { m._quick = true; K.killMinion(m, true); };
+  function arrive(kind, p) {
+    const c = COL[kind], y = K.gyA(p.x, p.z), at = new V3(p.x, y, p.z); FX.rune(at, 1.9, c, 1.6, { kind: 'arcane', spin: 1.8 }); FX.pillar(at, 0.7, 4.2, c, 0.8, { light: 5, op: 0.5 }); K.shock(p.x, p.z, 2.8, c, 0.5, 0.8); FX.spiral(at, c, 0.8, { r: 0.9, n: 3, h: 2.2 });
+    if (kind === 'stone') { FX.cracks(at, 1.8, 0xd89040, 1.6); FX.shake(0.06); K.tone(52, 0.8, 'sine', 0.2); K.hiss(0.7, 600, 110, 0.2, 0.7, 'lowpass'); for (let i = 0; i < 12; i++) K.puff(at.clone(), { c: 0x7a6a54, s0: 0.4, s1: 1.1, life: 1, v: new V3(rnd(-3, 3), rnd(0.5, 2), rnd(-3, 3)), drag: 2, op: 0.4, normal: true }); }
+    else if (kind === 'fire') { K.SFX.boom(at, false); FX.sparks(at, 0xffc070, 18, 5); } else if (kind === 'frost') { for (let i = 0; i < 6; i++) K.tone(1500 + i * 320, 0.25, 'triangle', 0.025, i * 0.05); FX.sparks(at, 0xdff6ff, 16, 4); }
+    else { K.hiss(1, 400, 2600, 0.18, 0.7, 'bandpass'); FX.bolt(new V3(p.x + 1, y + 16, p.z), at, 0xd8e0ff, 0.25, { segs: 14, jag: 1.2, w: 0.08 }); }
+  }
+  function call(kind, p, R, ttl, free) {
+    if (!isMage()) return; arrive(kind, p); const m = K.spawn('el_' + kind, p.x, p.z, { big: R >= 3 }); m.rk = R; m.ttl = ttl; m.free = !!free; m.dmgK *= 1 + GRIM.T('pow') + (kind === 'stone' ? 0 : GRIM.T(kind)); if (R >= 2) { m.maxHp = Math.round(m.maxHp * 1.2); m.hp = m.maxHp; m.dmgK *= 1.15; } m.g.scale.setScalar(m._s0 * 0.15);
+    if (!free) { const L = mine().filter(x => !x.free && x !== m).sort((a, b) => a.born - b.born), same = L.find(x => x.elem === kind); if (same) { gone(same); L.splice(L.indexOf(same), 1); } while (L.length >= limit()) gone(L.shift()); }
+    return m;
+  }
+  const spot = () => { const a = K.aimInfo(16), at = a.ground && K.hd(a.p, PL.pos) < 12 ? a.p.clone() : PL.pos.clone().addScaledVector(K.plFwd(), 2.6); K.pushOut(at, 0.7); return at; };
+  const ready = sk => { if (!K.inField()) { K.toastOnce('Nothing will answer you indoors'); return false; } return K.spend(sk.cost); };
+  const run = kind => (sk, R) => { if (!ready(sk)) return false; const at = spot(); K.skillAnim(CALL(), 0.95, 0.6, () => { call(kind, at, R, 120); K.SFX.summon(at); }); };
+  const conclave = (sk, R) => {
+    if (!ready(sk)) return false; const yaw = PL.yaw, p = PL.pos.clone();
+    K.skillAnim(CALL(), 1.1, 0.6, () => { K.SFX.summon(p); FX.rune(p, 4.5, 0xd8d0ff, 2.4, { kind: 'arcane', spin: -0.9 }); Object.keys(COL).forEach((k, i) => K.fx(0.05 + i * 0.28, null, () => { const a = yaw + (i - 1.5) * 0.75, at = new V3(p.x + Math.sin(a) * 3, 0, p.z + Math.cos(a) * 3); K.pushOut(at, 0.7); call(k, at, R, R >= 2 ? 45 : 35, true); })); toast('All four answer.'); });
+  };
+  const BG = (a, b) => `<rect x="2" y="2" width="60" height="60" rx="8" fill="${b}"/><circle cx="32" cy="32" r="26" fill="${a}" opacity=".35"/>`, MAN = (c, d, e) => `<path d="M32 10 L39 15 L38 23 L48 24 L55 38 L51 51 L45 49 L47 39 L42 34 L41 46 L23 46 L22 34 L17 39 L19 49 L13 51 L9 38 L16 24 L26 23 L25 15 Z" fill="${c}" stroke="#0d0b09" stroke-width="1.5"/><path d="M32 26 L37 32 L32 40 L27 32 Z" fill="${e}"/><circle cx="29.4" cy="18" r="1.6" fill="${e}"/><circle cx="34.6" cy="18" r="1.6" fill="${e}"/>` + d;
+  const IC = {
+    fire: BG('#ff6a1a', '#2a0e08') + '<path d="M18 58 C10 34 22 34 20 12 C30 20 28 4 34 2 C34 14 46 12 46 22 C54 34 52 48 46 58 Z" fill="#ff8a2a" opacity=".75"/>' + MAN('#2a1a14', '<path d="M26 48 C28 58 36 58 38 48 C36 54 34 50 32 60 C30 50 28 54 26 48 Z" fill="#ffc050"/>', '#ffd060'),
+    stone: BG('#c89040', '#1e1a14') + MAN('#8a8172', '<path d="M24 46 H31 V58 H22 Z M33 46 H40 L42 58 H33 Z" fill="#6a6256" stroke="#0d0b09" stroke-width="1.5"/>', '#ffc050'),
+    frost: BG('#5ab8f0', '#0a1a2c') + '<path d="M18 24 L12 8 L24 20 Z M46 24 L52 8 L40 20 Z M32 12 L32 2 L36 12 Z" fill="#dff6ff"/>' + MAN('#8accf0', '<path d="M24 46 L30 46 L26 60 Z M34 46 L40 46 L38 60 Z" fill="#bfe8ff"/>', '#ffffff'),
+    storm: BG('#8a8aff', '#12122a') + MAN('#4a5474', '<path d="M22 46 C40 50 44 46 42 50 C36 54 24 52 28 55 C34 57 38 56 34 60" fill="none" stroke="#c8d0ff" stroke-width="3"/><path d="M52 8 L46 20 L52 20 L45 32" fill="none" stroke="#fff" stroke-width="2"/>', '#d8e4ff'),
+    conclave: BG('#a88aff', '#14102a') + '<circle cx="32" cy="32" r="20" fill="none" stroke="#d8d0ff" stroke-width="2"/><circle cx="32" cy="14" r="8" fill="#ff7a2a"/><circle cx="50" cy="32" r="8" fill="#b08a4a"/><circle cx="32" cy="50" r="8" fill="#7ad0ff"/><circle cx="14" cy="32" r="8" fill="#9a92ff"/><path d="M32 24 L36 32 L32 40 L28 32 Z" fill="#fff"/>',
+  };
+  const SP = (id, name, l, cost, cd, desc, ranks, go) => ({ id: 'el_' + id, kind: 'elem', name, lv: l, cost, cd, icon: 'mg_el_' + id, svg: IC[id], desc, ranks, run: go }), STRONG = 'It comes hardier and strikes harder.', GREAT = 'A greater elemental answers: bigger, with half again the health.';
+  const B = GRIM.BOOKS.mage;
+  GRIM.book('mage', Object.assign({}, B, { kinds: B.kinds.concat([['elem', 'Elementals']]), play: B.play.replace('sixteen spells', 'twenty-one spells, and call elementals to fight beside you'), spells: B.spells.concat([
+    SP('fire', 'Call Emberheart', 2, 45, 20, 'Wake a fire elemental: black rock around a burning heart. It is quick to close and its fists set foes alight. It stays two minutes, or until it falls. You may keep one elemental at a time, and two from level 12.', [STRONG, GREAT], run('fire')),
+    SP('stone', 'Call Cairnwarden', 6, 50, 24, 'Raise a stone elemental out of the ground. It is slow and very hard to kill, its fists shake the earth, and every foe it strikes turns on it instead of you. It stays two minutes.', [STRONG, GREAT], run('stone')),
+    SP('frost', 'Call Rimeheart', 10, 50, 24, 'Grow an ice elemental out of the cold air. Its blows chill, sometimes freeze foes solid, and draw them away from you. It stays two minutes.', [STRONG, GREAT], run('frost')),
+    SP('storm', 'Call Galewrought', 14, 55, 26, 'Gather a storm elemental. It keeps its distance and throws lightning that leaps between three foes. It stays two minutes.', ['Its lightning leaps once more, and it is hardier.', GREAT], run('storm')),
+    SP('conclave', 'The Fourfold Conclave', 19, 90, 120, 'Call fire, stone, ice and storm all at once. All four fight for you for thirty-five seconds, beside any elemental you already keep.', ['They stay forty-five seconds, and are hardier.', 'All four come as greater elementals.'], conclave),
+  ]) }));
+
+  // ---------- every frame ----------
+  let preT = 0; const _wt = worldTick; worldTick = function (dt) {
+    const r = _wt.apply(this, arguments);
+    try {
+      if (!isMage()) for (const m of mine()) gone(m);
+      else if (!CS.menu && S.busy < 1) { const t = performance.now(); if (t > preT) { preT = t + 5000; const k = Object.keys(WANT).find(q => !jobs[q] && PROGX.PROG.lv >= { fire: 1, stone: 5, storm: 13 }[q]); if (k) EL.carve(k); } }
+      if (WM) for (const w of WM.m) w.map.offset.x = (w.map.offset.x + dt * 0.35) % 1;
+    } catch (e) { if (EL.err.length < 5) { EL.err.push(e.stack); console.error('elementals', e); } }
+    return r;
+  };
+  Object.assign(EL, { call, build, mine, spot });
+})();
+
 // ================= GUIDE: the way out of dungeons, prey kept for contracts, and the Controls & Guide pages =================
 // * In a dungeon an arrow under the little map points along the tunnels to the way out, with the distance; the way out itself stands in daylight.
 // * A contract you (or your party) hold always has something left to hunt: the dead of that place rise again once nobody is near.
@@ -35110,7 +35433,7 @@ window.SCULPT = (() => {
       return h; },
     horse: () => { const T = cls() === 'necro' ? 'Shift + T' : 'T'; return `<p><b>Leave your horse anywhere.</b> It never gets lost or stolen, and nothing can hurt it. You do not need the stable to get it back.</p>` + G([[T, 'Call your horse, wherever you are outdoors'], [`${T} beside it`, 'Send it home to the stable'], [key('KeyE'), 'Get on, or get down'], [key('ShiftLeft'), 'Gallop while it has wind'], [key('KeyC'), 'Walk or trot'], ['D-pad left', 'Controller: call it, or send it home']])
       + '<h3>CALLING AND DISMISSING</h3><p>Outdoors, whistle and it gallops in, even from the stable on the other side of the map. Whistle when it is standing beside you and it trots off home. At a dungeon or a house just get down: it waits at the door, or comes when you whistle after.</p><h3>GETTING ONE</h3><p>Maud Fallowfield sells three at the stable just outside the south gate. Or find the wild herd at Thornlea: crouch, come up slowly, and hold on with A and D while it bucks. If you own several, Maud chooses which one answers.</p><h3>RIDING</h3><p>Roads are faster than rough ground. You cannot fight from the saddle, and a hard hit may throw you.</p>'; },
-    how: () => '<h3>THE OUTLAW\'S LIFE</h3><p>Townsfolk cannot be hurt by accident. Press <b>/</b> (controller: View menu, or Harm townsfolk in Settings) to take your <b>weapons out</b>. Then any blow, arrow, spell or servant hurts them, a yellow bar over each head shows how frightened they are, and <b>E</b> threatens whoever you face or holds up a wagon you stand beside. You can also threaten anyone by talking to them. A drawn weapon, servants, level, a price on your head, a friend at your side, the dark and an empty street all frighten people; guards and onlookers give them heart. When the bar is full they hand over what they carry. Push too hard and they run, scream or fight.</p><p><b>Crouch</b> and press <b>E</b> behind someone to pick a pocket, or to try a shopkeeper\'s strongbox. Witnesses mean a bounty, kept by each town. Pay it, sit in a cell, bribe a guard, or lie low: it shrinks each day you do no wrong. The dead stay dead, and someone new takes their place days later. Children cannot be harmed.</p><h3>CONTRACTS</h3><p>Sign for work with Ada Pell at the guildhall. The map marks where to go, and <b>.</b> changes which job you track. Once a company of the town\'s signs for some prey it leaves the board, and they leave yours alone too. Hand work in at the guildhall.</p><h3>DUNGEONS</h3><p>The gold arrow under the little map follows the tunnels to the way out, which stands in a shaft of light.</p><h3>GROWING STRONGER</h3><p>Levels give points to spend on the status page <b>K</b> and talents <b>P</b>. Almost everything can be gathered, and the workshops in town turn it into gear.</p><h3>THE NIGHT MARKET</h3><p>Necromancers, and anyone who pays the tithe, can trade in Vesper Hollow in the western hills: grave-gear, philtres, risen servants for hire, and the best price for demon loot. Follow the violet candles off the gnome road.</p><h3>RESTING</h3><p>Make camp with <b>G</b> or sleep at the inn. Food and potions are in your inventory.</p><h3>PLAYING TOGETHER</h3><p>Esc, then Play Together: host, and send your friend the link. Invite them there to your party: you share experience and contracts, one proof pays you both, and doors, walls and great foes one of you opens or fells count for the other.</p>' };
+    how: () => '<h3>TOOLS, COOKING AND CRAFTING</h3><p>Pick up <b>fallen branches</b> and <b>loose stones</b> in the woods, open your inventory and choose <b>CRAFT &amp; COOK</b>. You need an axe for trees, a pickaxe for stone and ore, a pole to fish, a sickle for wheat and flax, shears for sheep and a spade for clay. You only have to carry them. The Brackenhold forge makes better ones that work faster.</p><p>To <b>cook</b>, build a campfire and stand by it. To <b>brew</b>, you need a pot as well.</p>' + '<h3>THE OUTLAW\'S LIFE</h3><p>Townsfolk cannot be hurt by accident. Press <b>/</b> (controller: View menu, or Harm townsfolk in Settings) to take your <b>weapons out</b>. Then any blow, arrow, spell or servant hurts them, a yellow bar over each head shows how frightened they are, and <b>E</b> threatens whoever you face or holds up a wagon you stand beside. You can also threaten anyone by talking to them. A drawn weapon, servants, level, a price on your head, a friend at your side, the dark and an empty street all frighten people; guards and onlookers give them heart. When the bar is full they hand over what they carry. Push too hard and they run, scream or fight.</p><p><b>Crouch</b> and press <b>E</b> behind someone to pick a pocket, or to try a shopkeeper\'s strongbox. Witnesses mean a bounty, kept by each town. Pay it, sit in a cell, bribe a guard, or lie low: it shrinks each day you do no wrong. The dead stay dead, and someone new takes their place days later. Children cannot be harmed.</p><h3>CONTRACTS</h3><p>Sign for work with Ada Pell at the guildhall. The map marks where to go, and <b>.</b> changes which job you track. Once a company of the town\'s signs for some prey it leaves the board, and they leave yours alone too. Hand work in at the guildhall.</p><h3>DUNGEONS</h3><p>The gold arrow under the little map follows the tunnels to the way out, which stands in a shaft of light.</p><h3>GROWING STRONGER</h3><p>Levels give points to spend on the status page <b>K</b> and talents <b>P</b>. Almost everything can be gathered, and the workshops in town turn it into gear.</p><h3>THE NIGHT MARKET</h3><p>Necromancers, and anyone who pays the tithe, can trade in Vesper Hollow in the western hills: grave-gear, philtres, risen servants for hire, and the best price for demon loot. Follow the violet candles off the gnome road.</p><h3>RESTING</h3><p>Make camp with <b>G</b> or sleep at the inn. Food and potions are in your inventory.</p><h3>PLAYING TOGETHER</h3><p>Esc, then Play Together: host, and send your friend the link. Invite them there to your party: you share experience and contracts, one proof pays you both, and doors, walls and great foes one of you opens or fells count for the other.</p>' };
   GD.page = btn => `<div class="gdT">${TABS.map(([id, n]) => `<button class="mmB${GD.tab === id ? ' cur' : ''}" data-id="gtab:${id}">${n}</button>`).join('')}</div><div class="gdB">${(BODY[GD.tab] || BODY.keys)()}</div>` + btn('keysp', 'Change keys') + btn('back', 'Back');
   addEventListener('keydown', e => { if (e.code !== 'F1' || e.repeat || e.ctrlKey || e.altKey || e.metaKey || !window.MENUS || /^(INPUT|TEXTAREA)$/.test(document.activeElement && document.activeElement.tagName)) return; e.preventDefault(); e.stopImmediatePropagation(); if (MENUS.on) { if (MENUS.page === 'guide' && MENUS.mode === 'pause') MENUS.close(true); return; } if (MENUS.uiOpen() || (window.CREATE && CREATE.on)) return; GD.tab = document.body.classList.contains('pad') || (window.PAD && PAD.on) ? 'pad' : 'keys'; MENUS.open('pause'); MENUS.page = 'guide'; MENUS.render(); }, true);
   if (window.HUDX) HUDX.help(false);
