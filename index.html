@@ -8241,10 +8241,12 @@ window.LND = LND;
   for (const s of DSLOTS) if (!s.stilt) POIPADS.push([s.x, s.z, s.pr, null]);
   // Emberhaven stands on one level shelf, wall and all: its houses each had a terrace of their own on the cinder mounds, and every terrace tilted its neighbours
   POIPADS.push([154, -458, 47, null]);
+  // Puddingford the same: the Downs roll so steeply there that every house stood on its own step
+  POIPADS.push([286, -345, 54, null]);
   LND.dslots = DSLOTS;
   for (const p of PADS.concat(POIPADS)) FLAT.push(p);
-  for (const s of DSLOTS) if (!s.stilt && s.race !== 'tiefling') PLOTS.push([s.x, s.z, s.rad + 1.3]);
-  for (const p of PADS) if (p[3] === null && p[0] !== 154) PLOTS.push([p[0], p[1], p[2] - 2]);
+  for (const s of DSLOTS) if (!s.stilt && s.race !== 'tiefling' && s.race !== 'halfling') PLOTS.push([s.x, s.z, s.rad + 1.3]);
+  for (const p of PADS) if (p[3] === null && p[0] !== 154 && p[0] !== 286) PLOTS.push([p[0], p[1], p[2] - 2]);
   LND.PADS = PADS;
   if (AREAS.city) AREAS.city.bounds.splice(0, 4, NW.x0, NW.x1, NW.z0, NW.z1);
   for (const r of REG) RLM_NOGRASS.push([r.x, r.z, r.id === 'dragon' ? 105 : r.id === 'tiefling' ? 58 : r.id === 'gnoll' ? 40 : r.foe ? 14 : 24]);
@@ -9104,12 +9106,17 @@ window.LND = LND;
       doneLine: 'It is done, then. Some of them will come home now. Some will not. You are blood-friend of the Tuul. Eat with us whenever you are hungry.', finish: () => { F().f_orc = 1; gainGold(100); PROGX.gainXP(300); addItem('l_boarhaunch', 3); } }); }
 
   // ===================== PUDDINGFORD, the halflings of the Greenbarrow Downs =====================
-  { const S = town('halfling'), root = S.root, turf = T(0x6a9a46), doorC = [0x3a7a3a, 0xc8a030, 0x8a2a2a, 0x2a5a8a, 0x6a3a7a, 0x3a7a6a], fence = M.wood, lant = [];
+  { const S = town('halfling'), root = S.root, turf = T(0xffffff, G_CLOTH, { map: TEX.grass }), bush = T(0x5c8a3c), doorC = [0x3a7a3a, 0xc8a030, 0x8a2a2a, 0x2a5a8a, 0x6a3a7a, 0x3a7a6a], fence = M.wood, lant = [];
     const road = Math.atan2(268 - S.cx, -340 - S.cz);
     // hill-holes dug into round turf mounds, each with a round door facing the green
     const HOLES = []; for (let i = 0; i < 7; i++) { const a = road + 0.75 + i / 7 * (TAU - 1.5); HOLES.push([Math.sin(a) * (16 + (i % 2) * 3.5), Math.cos(a) * (16 + (i % 2) * 3.5)]); }
     HOLES.forEach(([dx, dz], i) => { const ry = S.face(dx, dz), g = S.part(dx, dz, ry);
-      mesh(new THREE.SphereGeometry(4.6, 18, 10, 0, TAU, 0, PI / 2), turf, g, [0, -0.4, -1.2], [1, 0.75, 1]);
+      // a real barrow: lumpy turf that spreads out into the ground behind, grassed and flowered
+      const mg = new THREE.SphereGeometry(4.6, 48, 20, 0, TAU, 0, PI / 2), mp = mg.attributes.position, mu = mg.attributes.uv;
+      for (let q = 0; q < mp.count; q++) { const x = mp.getX(q), y = mp.getY(q) / 4.6, z = mp.getZ(q), bk = Math.max(0, Math.min(1, (2.6 - z) / 2.4)), n = Math.sin(x * 1.1 + i * 2.3) * Math.cos(z * 1.2 + i) + 0.5 * Math.sin(x * 2.3 + z * 1.9 + i * 4), k = 1 + bk * (0.03 * n + 0.2 * Math.pow(1 - y, 4)); mp.setXYZ(q, x * k, y * 4.6 * (1 + 0.035 * n * bk), Math.min(3.5, z * k)); mu.setXY(q, x * 0.3, (z + y * 3) * 0.3); }
+      mg.computeVertexNormals(); mesh(mg, turf, g, [0, -0.4, -1.2], [1, 0.75, 1]); turf.color.setRGB(1.7, 1.8, 1.3);
+      for (let k = 0; k < 26; k++) { const a = L() * TAU, r = 1 + L() * 2.9, x = Math.sin(a) * r, z = Math.cos(a) * r - 1.2; if (z > 1.6) continue; const y = -0.4 + 0.75 * Math.sqrt(Math.max(0, 21.16 - r * r)); mesh(SPHL, T(pk(L, [0xf4f0e0, 0xf2cf4a, 0xd87ab0, 0xf4f0e0])), g, [x, y + 0.1, z], [0.07, 0.05, 0.07]); mesh(SPHL, bush, g, [x + 0.1, y + 0.02, z], [0.16, 0.1, 0.16]); }
+      for (const s of [-1, 1]) for (let k = 0; k < 3; k++) mesh(SPHL, bush, g, [s * (3.2 + k * 0.45), 0.25, 2.5 - k * 0.55], [0.5, 0.42 + 0.1 * (k % 2), 0.46]);
       box(g, CM.stone, 3.2, 2.6, 0.5, 0, 1.0, 2.6); mesh(new THREE.TorusGeometry(0.95, 0.16, 8, 18), CM.stone, g, [0, 1.15, 2.9]);
       mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.1, 18), T(doorC[i % doorC.length]), g, [0, 1.15, 2.9], null, [PI / 2, 0, 0]); mesh(SPHL, T(0xd8b860, G_METAL), g, [0, 1.15, 3.0], 0.08);
       for (const s of [-1, 1]) { mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.08, 14), basic(0xffd890), g, [s * 2.3, 1.4, 2.35], null, [PI / 2, 0, 0]); mesh(new THREE.TorusGeometry(0.4, 0.07, 6, 14), M.woodDark, g, [s * 2.3, 1.4, 2.4]); }
@@ -9542,7 +9549,7 @@ function districtPlan(o) {
     elfW: T(0xeeeae2), elfR: T(0x3a8a7a, G_METAL), gold: T(0xd8c070, G_METAL),
     dwW: T(0x6e6a66, G_CLOTH, { map: TEX.cstone }), dwQ: T(0x8e8882, G_CLOTH, { map: TEX.cstone }), turf: T(0x5a7a3a), rune: basic(0xffa040),
     hide: T(0x8a6a48, G_CLOTH, { side: DS }), hide2: T(0x6a4a30, G_CLOTH, { side: DS }), bone: T(0xe8dcc0), plank: T(0x4a3424, G_CLOTH, { side: DS }),
-    hfW: T(0xf0e6cc), thatch: T(0xc8a45a), hfDoor: T(0x3a7a3a), brick: T(0x9a4a32),
+    hfW: T(0xf0e6cc), thatch: T(0xc8a45a), hfThatch: T(0xdccca8, G_CLOTH, { map: TEX.straw }), hfBush: T(0x5c8a3c), hfDoor: T(0x3a7a3a), brick: T(0x9a4a32),
     copper: T(0xc87a3a, G_METAL), brass: T(0xd8b050, G_METAL),
     drW: T(0x3e2e24), drR: T(0x26322a), drRed: T(0x8a1a14, G_CLOTH, { side: DS }), horn: T(0xd8ccb0),
     heW: T(0xeadcc0, G_CLOTH, { map: TEX.cstone }), silver: T(0xc8d0d8, G_METAL),
@@ -9610,6 +9617,13 @@ function districtPlan(o) {
       case 'elf': { const r = w / 2, rh = s.kind === 'temple' ? 7.5 : s.kind === 'home' ? 4.2 : 5.4; return h + rh * Math.max(0, 1 - Math.hypot(x, z) / (r + 0.75)); }
       case 'gnome': { const dr = w / 2 + 0.3, k = s.kind === 'temple' ? 1.1 : 0.72, q = Math.hypot(x, z) / dr; return Math.min(h, 3.2) - 0.05 + dr * k * Math.sqrt(Math.max(0, 1 - q * q)); }
     } return h + 2; }
+  // a halfling cottage's timber frame, windows at the back, and the beds round its feet
+  function HFD(g, s, hh) { const { w, d } = s, wd = MT.woodD, z1 = d / 2, x1 = w / 2, fl = [0xe85a6a, 0xf0d040, 0xc86ae8, 0xf0f0f0];
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { box(g, wd, 0.24, hh, 0.24, sx * x1, hh / 2, sz * z1); const b = grp(g, [sx * (x1 - 0.5), hh - 0.55, sz * (z1 + 0.05)]); b.rotation.z = sx * 0.78; box(b, wd, 0.14, 1.3, 0.1, 0, 0, 0); const c = grp(g, [sx * (x1 + 0.05), hh - 0.55, sz * (z1 - 0.5)]); c.rotation.x = -sz * 0.78; box(c, wd, 0.1, 1.3, 0.14, 0, 0, 0); }
+    for (const sz of [-1, 1]) box(g, wd, w, 0.2, 0.14, 0, hh - 0.1, sz * (z1 + 0.03)); for (const sx of [-1, 1]) { box(g, wd, 0.14, 0.2, d, sx * (x1 + 0.05), hh, 0); box(g, wd, 0.12, 1.7, 0.16, sx * (x1 + 0.08), hh + 0.85, 0); box(g, wd, 0.1, 0.14, d, sx * (x1 + 0.04), 0.5, 0); }
+    box(g, wd, w, 0.14, 0.1, 0, 0.5, -z1 - 0.04);
+    for (let k = -1; k <= 1; k += 2) { const x = k * w / 4; mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 16), glass(0xffd890), g, [x, 1.55, -z1 - 0.03], null, [PI / 2, 0, 0]); mesh(new THREE.TorusGeometry(0.44, 0.06, 5, 16), wd, g, [x, 1.55, -z1 - 0.05]); }
+    for (const sz of [-1, 1]) for (let x = -x1 + 0.3, k = 0; x < x1; x += 0.55, k++) { if (sz > 0 && Math.abs(x) < 1.5) continue; mesh(SPHL, MT.hfBush, g, [x, 0.2, sz * (z1 + 0.5)], [0.36, 0.28 + 0.08 * (k % 3), 0.3]); if (k % 2) for (let q = 0; q < 2; q++) mesh(SPHL, T(fl[(k + q + s.id) % 4]), g, [x + (q - 0.5) * 0.25, 0.5 + 0.06 * (k % 3), sz * (z1 + 0.58)], 0.07); } }
   const CHM = { dwarf: () => MT.dwQ, halfling: () => MT.brick, halfelf: () => MT.brick, tiefling: () => MT.tfTrim, dragon: () => MT.stone, orc: () => MT.stone, elf: () => MT.stoneLt };
   // a chimney (a brass flue for gnomes) over every hearth the room has
   function chimneys(g, s, h, r) { const P = plan(s);
@@ -9651,7 +9665,7 @@ function districtPlan(o) {
       mesh(SPHL, MT.bone, f, [0, yR + 0.9, 0.12], [0.3, 0.26, 0.32]); for (const sx of [-1, 1]) mesh(new THREE.TorusGeometry(0.4, 0.06, 5, 10, PI * 0.8), MT.bone, f, [sx * 0.32, yR + 1.0, 0.12], null, [0, 0, sx > 0 ? -0.2 : PI + 0.2]);
       sign(g, s.kind, 1.4, len / 2 - 0.1, 2.5); lant.push([1.3, 2.2, len / 2 + 0.5]); return { coll: ['r', W2 * 2 + 0.6, len + 0.4], doorZ: len / 2 }; },
     halfling(g, s, h, lant) { const { w, d } = s, hh = Math.min(h, 3.0); plinth(g, MT.stone, w, d); box(g, MT.hfW, w, hh, d, 0, hh / 2, 0);
-      mesh(gableGeo(w + 0.2, d + 0.2, 2.3, 0.7, { thatch: true }), MT.thatch, g, [0, hh, 0]); for (const sx of [-1, 1]) mesh(tri(d + 0.1, 2.2), MT.hfW, g, [sx * (w / 2 + 0.02), hh - 0.02, 0], null, [0, sx * PI / 2, 0]);
+      mesh(gableGeo(w + 0.2, d + 0.2, 2.3, 0.7, { thatch: true }), MT.hfThatch, g, [0, hh, 0]); HFD(g, s, hh); for (const sx of [-1, 1]) mesh(tri(d + 0.1, 2.2), MT.hfW, g, [sx * (w / 2 + 0.02), hh - 0.02, 0], null, [0, sx * PI / 2, 0]);
       door(g, d / 2, 'round', MT.brass, MT.hfDoor); for (const sx of [-1, 1]) { const x = sx * (w / 4 + 0.6); rec({ x, y: 1.55, z: d / 2, r: 0.42, round: true, fm: MT.woodD }); mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 16), glass(0xffd890), g, [x, 1.55, d / 2 + 0.03], null, [PI / 2, 0, 0]); mesh(new THREE.TorusGeometry(0.44, 0.06, 5, 16), MT.woodD, g, [x, 1.55, d / 2 + 0.05]);
         box(g, MT.woodD, 1.0, 0.22, 0.3, x, 0.95, d / 2 + 0.18); for (let k = 0; k < 4; k++) mesh(SPHL, T([0xe85a6a, 0xf0d040, 0xc86ae8, 0xf0f0f0][(k + (sx > 0 ? 1 : 0)) % 4]), g, [x - 0.36 + k * 0.24, 1.12, d / 2 + 0.2], 0.09); }
       sign(g, s.kind, w / 2 - 0.6, d / 2 - 0.05, 2.4); lant.push([1.0, 2.0, d / 2 + 0.4]); return { coll: ['r', w + 0.2, d + 0.2], doorZ: d / 2 }; },
@@ -16335,7 +16349,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   const SHOWN = new Set();
   function enterForm(id, R) {
     const F = FORMS[id], p = W.root.position.clone();
-    if (FM.id) { disposeRig(FM.R.root); } else { FM.saved = { sw: SWORD.visible, sh: SHIELDS.map(s => s.visible), cape: CAPE && CAPE.mesh ? CAPE.mesh.visible : null }; FM.alt = 0; FM.vy = 0; FM.camT.copy(cam.target); }
+    if (FM.id) { disposeRig(FM.R.root); } else { FM.saved = { sw: SWORD.visible, sh: SHIELDS.map(s => s.visible), arms: STATE.arms, fist: [...W.fist[1], ...W.fist[-1]].map(f => f.visible), cape: CAPE && CAPE.mesh ? CAPE.mesh.visible : null }; FM.alt = 0; FM.vy = 0; FM.camT.copy(cam.target); }
     FM.id = id; FM.F = F; FM.R = F.build(); FM.Rk = R; FM.R.s0 = FM.R.root.scale.x; scene.add(FM.R.root); FM.yaw = PL.yaw; FM.grow = 0; FM.atk = null; FM.cd = {}; FM.combo = 0; FM.hop = 0; FM.breath = false; FM.st = {};
     if (!F.fly) FM.alt = 0;
     FM.R.root.position.copy(p); PL.attack = null; PL.block = false; PL.crouch = false; PL.queued = null;
@@ -16347,7 +16361,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   function revertForm(quiet) {
     if (!FM.id) return; const p = FM.R.root.position.clone(), h = FM.R.h;
     disposeRig(FM.R.root); FM.id = null; FM.F = null; FM.R = null; FM.atk = null; FM.breath = false; FM.lmb = FM.rmb = FM.keyF = FM.up = false; FM.alt = 0; FM.hop = 0; FM.vy = 0;
-    W.root.visible = true; const S = FM.saved; if (S) { SWORD.visible = S.sw; SHIELDS.forEach((s, i) => { if (S.sh[i] != null) s.visible = S.sh[i]; }); if (CAPE && CAPE.mesh && S.cape != null) CAPE.mesh.visible = S.cape; }
+    W.root.visible = true; const S = FM.saved; if (S) { [...W.fist[1], ...W.fist[-1]].forEach((f, i) => { f.visible = S.fist[i]; }); if (STATE.arms !== S.arms) setEquip('arms', STATE.arms); SWORD.visible = S.sw; SHIELDS.forEach((s, i) => { if (S.sh[i] != null) s.visible = S.sh[i]; }); if (CAPE && CAPE.mesh && S.cape != null) CAPE.mesh.visible = S.cape; }
     CS.vMain = null; if (!quiet) { shapeFX(p, h, 0xd8ff8a); } hudForm(false);
   }
   function useAbil(slot) {
@@ -16392,7 +16406,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   // putting the beast where the druid stands, and moving it
   function formPose(dt, time) {
     const F = FM.F, R = FM.R, now = nowS();
-    W.root.visible = false; SWORD.visible = false; for (const s of SHIELDS) s.visible = false; if (CAPE && CAPE.mesh) CAPE.mesh.visible = false;
+    W.root.visible = false; SWORD.visible = false; for (const s of [1, -1]) for (const f of W.fist[s]) f.visible = false; for (const s of SHIELDS) s.visible = false; if (CAPE && CAPE.mesh) CAPE.mesh.visible = false;
     const P = W.root.position; R.root.position.set(P.x, P.y + FM.alt + FM.hop, P.z);
     const yr = angD(FM.yaw, FM.lastYaw) / Math.max(dt, 1e-3); FM.lastYaw = FM.yaw; R.root.rotation.y = FM.yaw;
     const fly = F.fly ? clamp(FM.alt / 0.6, 0, 1) : 0; FM.fly = lerp(FM.fly, fly, damp(8, dt));
@@ -32249,7 +32263,18 @@ window.SCULPT = (() => {
   } };
 
   // ---------- the wolf: the same beast that hunts the Heights, in a heavier winter coat ----------
-  RC.wolf = { joints: quadJ, fur: { len: 0.04, n: 14 }, build(C) { S.wolfCarve(C, { c: 0x66615a, cd: 0x2c2926, cl: 0x9a907e, eye: 0xd8a030 }); C.with({ mat: 'fur', k: 0.07, c: 0x77705f }, () => { C.both(s => { C.cv('body', [[0.06 * s, 0.16, 0.44], [0.14 * s, 0.05, 0.42], [0.1 * s, -0.1, 0.4]], 0.07, 0.05, {}, 4); }); C.el('body', [0, 0.14, 0.36], [0.13, 0.11, 0.16], { c: 0x3a3631 }); }); } };
+  RC.wolf = { joints: quadJ, fur: { len: 0.04, n: 14 }, build(C) { S.wolfCarve(C, { c: 0x66615a, cd: 0x2c2926, cl: 0x9a907e, eye: 0xd8a030 }); C.with({ mat: 'fur', k: 0.07, c: 0x77705f }, () => { C.both(s => { C.cv('body', [[0.06 * s, 0.16, 0.44], [0.14 * s, 0.05, 0.42], [0.1 * s, -0.1, 0.4]], 0.07, 0.05, {}, 4); }); C.el('body', [0, 0.14, 0.36], [0.13, 0.11, 0.16], { c: 0x4c4740, kc: 0.14 }); }); } };
+
+  // ---------- the Ironbark Grizzly: a darker bear with slabs of living bark grown out through its coat ----------
+  RC.grizzly = { joints: quadJ, fur: RC.bear.fur, make: () => FM.FORMS.bear.build(), build(C) { RC.bear.build(C);
+    const B = { mat: 'bone', rough: 0.97, k: 0.012, n: [0.06, 38, 0.3] }, cs = [0x4a3a28, 0x584732, 0x3c2e1f];
+    C.with(B, () => {
+      for (let i = 0; i < 6; i++) { const z = 0.46 - i * 0.19, y = 0.4 + 0.1 * Math.exp(-(((z - 0.3) / 0.22) ** 2)) - Math.max(0, -0.38 - z) * 0.4; C.el('body', [0, y, z], [0.15, 0.06, 0.14], { c: cs[i % 3] }, [0.16, 0, 0]); for (const x of SIDES) C.el('body', [0.215 * x, y - 0.1, z - 0.06], [0.12, 0.055, 0.13], { c: cs[(i + 1) % 3] }, [0.16, 0, -0.7 * x]); }
+      for (const x of SIDES) { C.el('body', [0.345 * x, 0.14, 0.42], [0.055, 0.18, 0.15], { c: cs[1] }, [0.2, 0, 0.25 * x]); C.el('body', [0.35 * x, 0.1, -0.4], [0.055, 0.18, 0.16], { c: cs[0] }, [-0.2, 0, 0.2 * x]); }
+      LEGS.forEach(([x, f], i) => { if (f) C.el('lo' + i, [0.02 * x, -0.16, 0.085], [0.07, 0.13, 0.04], { c: cs[i % 3] }); });
+      C.el('head', [0, 0.155, 0.02], [0.085, 0.035, 0.1], { c: cs[1], v: 'h', w: 'head', n: [0.02, 40, 0.3] }, [-0.15, 0, 0]);
+    });
+    C.with({ op: 'paint', c: 0x3f4c22, k: 0.06, a1: 0.7 }, () => { C.el('body', [0.05, 0.47, 0.2], [0.12, 0.08, 0.16]); C.el('body', [-0.1, 0.4, -0.25], [0.12, 0.08, 0.14]); C.el('body', [0.3, 0.26, 0.42], [0.08, 0.08, 0.1]); }); } };
 
   // ---------- the raven ----------
   RC.raven = { joints: R => { const J = { body: R.body, neck: R.neck, head: R.head, jaw: R.jaw, tail: R.tail, leg0: R.legs[0], leg1: R.legs[1] }; for (const x of SIDES) { J['sh' + x] = R.W[x].sh; J['lo' + x] = R.W[x].lo; J['hand' + x] = R.W[x].hand; } return J; },
@@ -32372,14 +32397,22 @@ window.SCULPT = (() => {
 
   // ---------- fitting ----------
   const jobs = {};
-  WILD.carve = id => jobs[id] || (jobs[id] = (async () => { const Q = RC[id], R = FM.FORMS[id].build(), C = new S.Chisel(S.bindOf(Q.joints(R), R.root, Q.rot || {})); Q.build(C); const b = await S.bake(C, [1, 2.1]); WILD.ready[id] = b; return b; })().catch(e => { WILD.err.push(id + ': ' + e.stack); console.warn('wild', id, e); }));
-  function wear(id, R) { const Q = RC[id], b = WILD.ready[id]; if (!Q || !b || R._wild) return; R._wild = true; const J = Q.joints(R); if (Q.before) Q.before(R);
-    const bin = []; R.root.traverse(o => { if ((o.isMesh || o.isSprite) && !(Q.keep && Q.keep(o))) bin.push(o); }); for (const o of bin) o.removeFromParent();
+  WILD.carve = id => jobs[id] || (jobs[id] = (async () => { const Q = RC[id], R = (Q.make || FM.FORMS[id].build)(), C = new S.Chisel(S.bindOf(Q.joints(R), R.root, Q.rot || {})); Q.build(C); const b = await S.bake(C, [1, 2.1]); WILD.ready[id] = b; return b; })().catch(e => { WILD.err.push(id + ': ' + e.stack); console.warn('wild', id, e); }));
+  function wear(id, R, o2 = {}) { const Q = RC[id], b = WILD.ready[id]; if (!Q || !b || R._wild) return; R._wild = true; const J = Q.joints(R); if (Q.before) Q.before(R);
+    const bin = []; R.root.traverse(o => { if ((o.isMesh || o.isSprite) && !(Q.keep && Q.keep(o)) && !(o.isSprite && o.parent === R.head && o2.eyes)) bin.push(o); }); for (const o of bin) o.removeFromParent();
     const sk = new THREE.Skeleton(b.names.map(n => J[n]), b.names.map(n => b.bones[n].clone().invert())), I = new THREE.Matrix4();
     const add = (geo, mat, main) => { const m = new THREE.SkinnedMesh(geo, mat); m.bind(sk, I); m.frustumCulled = false; m.castShadow = main; m.receiveShadow = true; m.userData.char = m.userData.noOutline = m.userData.sculpt = m.userData.wild = m.userData.rKeep = true; m.raycast = () => {}; R.root.add(m); return m; };
-    R.wild = add(b.geos[0], S.matFor(0xffffff), true); R.wild.userData.lod = b.geos[1].index; R.wild.userData.furL = Q.fur || null; R.root.userData.wildMesh = R.wild; if (Q.fur) for (let i = 1; i <= Q.fur.n; i++) add(b.geos[1], S.matFor(0xffffff, { shell: { t: i / Q.fur.n, len: Q.fur.len } }), false); }
+    const tn = o2.tint || 0xffffff, mt = o => o2.ghost ? ghost(tn, o) : S.matFor(tn, o), nf = Q.fur ? Math.min(o2.n || 99, Q.fur.n) : 0; R.wild = add(b.geos[0], mt(), !o2.ghost); R.wildFur = []; R.wild.userData.lod = b.geos[1].index; R.wild.userData.furL = Q.fur || null; R.root.userData.wildMesh = R.wild; for (let i = 1; i <= nf; i++) R.wildFur.push(add(b.geos[1], mt({ shell: { t: i / nf, len: Q.fur.len } }), false)); R.wildGeos = b.geos;
+    if (o2.herd) for (const m of [R.wild, ...R.wildFur]) { m.frustumCulled = true; m.boundingSphere = new THREE.Sphere(new V3(0, 0.7, 0), 2); } }
+  // a beast of the Hunt: the same coat, pale and see-through
+  const GH = new Map(); function ghost(tn, o) { const k = tn + (o ? '|' + o.shell.t : ''); let m = GH.get(k); if (!m) { m = S.matFor(tn, o).clone(); m.transparent = true; m.opacity = o ? 0.22 : 0.5; m.emissive = new THREE.Color(0x6a9ac8); m.emissiveIntensity = 0.12; GH.set(k, m); } return m; }
+  // ---------- the beasts called to a druid's side wear the same carved coats ----------
+  const HERD = { dr_wolf: 'wolf', dr_ghost: 'wolf', dr_bear: 'grizzly' }, TINT = [0xffffff, 0xe0c8ac, 0xa8a6a4]; let herdN = 0, herdT = 0;
+  function herd(t) { const L = window.DBOOK && DBOOK.druidMinions && DBOOK.druidMinions(); if (!L || !L.length) return; const look = t > herdT; if (look) herdT = t + 250;
+    for (const m of L) { const id = HERD[m.t], R = m.R; if (!id || !R) continue; if (!R._wild) { if (!WILD.ready[id]) { WILD.carve(id); continue; } wear(id, R, { herd: true, n: 9, tint: m.t === 'dr_wolf' ? TINT[herdN++ % 3] : m.spirit ? 0xe4f0ff : 0, ghost: m.spirit, eyes: m.spirit }); }
+      else if (!look) continue; const d = camera.position.distanceTo(m.g.position), g = R.wildGeos[d < 9 ? 0 : 1]; if (R.wild.geometry !== g) R.wild.geometry = g; if (m.spirit) R.wild.castShadow = false; R.wildFur.forEach((f, i) => { f.castShadow = false; f.visible = d < 9 || (d < 18 && i % 2 === 0); }); } }
   WILD.wear = wear;
-  let next = 0; const _wt = worldTick; worldTick = function (dt) { const r = _wt.apply(this, arguments); if (!WILD.on) return r;
+  let next = 0; const _wt = worldTick; worldTick = function (dt) { const r = _wt.apply(this, arguments); if (!WILD.on) return r; herd(performance.now());
     if (FM.id && FM.R && RC[FM.id]) { if (WILD.ready[FM.id]) wear(FM.id, FM.R); else WILD.carve(FM.id); }
     else { const t = performance.now(); if (t > next && window.CLASSX && CLASSX.K.CS.cls === 'druid' && S.busy < 1) { next = t + 4000; const id = Object.keys(RC).find(k => !jobs[k]); if (id) WILD.carve(id); } } return r; };
 })();
@@ -34391,7 +34424,7 @@ window.SCULPT = (() => {
 
   // ---------- where it floats, when it burns ----------
   const pos = new V3(), want = new V3(), fol = { pos: new V3(), dead: true }, _x = new V3(), _y = new V3(), _z = new V3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _d = new V3(), _c = new C();
-  let t0 = performance.now() / 1000, lit = false, fresh = true, tint = 0, lightT = 0, mine = false, L = null, seen = new WeakSet(), was = false;
+  let t0 = performance.now() / 1000, lit = false, fresh = true, armK = 0, tint = 0, lightT = 0, mine = false, L = null, seen = new WeakSet(), was = false;
   const focus = () => SHIELDS.find(s => s.userData.ember), tagged = () => { if (!focus()) for (const s of SHIELDS) if (s.visible && STATE.shield === 'focus') s.userData.ember = true; return focus(); };
   function tick() {
     const t = performance.now() / 1000, dt = Math.min(0.06, t - t0); t0 = t; const soul = K.CS.cls === 'necro', hand = STATE.shield, bare = soul && (!hand || hand === 'none' || hand === 'off'); U.uH.value = soul ? HOTS : HOTF;
@@ -34403,10 +34436,14 @@ window.SCULPT = (() => {
     // the hand: open, palm up, under the fire
     const H = window.HANDS, open = fight && E.k > 0.15 && !PL.block; if (H) { if (open && !H.one) { H.one = { 1: true, ember: 1 }; mine = true; } else if (!open && mine) { if (H.one && H.one.ember) H.one = null; mine = false; } if (mine && H.one && !H.one.ember) mine = false; }
     if (!shown || E.k < 0.01) { g.visible = false; fresh = true; if (L) { fol.dead = true; L = null; } return; }
+    // the necromancer holds the arm out, forearm level, so the soul-fire rides on the palm
+    const hold = soul && mine && !(window.HANDWORK && HANDWORK.cur); armK += ((hold ? 1 : 0) - armK) * (1 - Math.exp(-dt * 9)); if (!mine) armK = 0;
+    if (armK > 0.01) { W.fa[1].updateWorldMatrix(true, false); const run = Math.min(1, Math.hypot(PL.vel ? PL.vel.x : 0, PL.vel ? PL.vel.z : 0) / 5), tg = W.root.localToWorld(new V3(0.27, 1.1 + 0.012 * Math.sin(t * 1.7) + 0.015 * run * Math.sin(t * 11), 0.36)), at = new V3(0, -FA, 0).applyMatrix4(W.fa[1].matrixWorld).lerp(tg, armK);
+      const h = ik2(W.ua[1], W.fa[1], UA, FA, at, new V3(0.35, -1, -0.5).applyQuaternion(W.root.quaternion), -1).clone(); W.fa[1].updateWorldMatrix(true, false); for (const q of W.fist[1]) q.position.copy(h); }
     W.fa[1].updateWorldMatrix(true, false); const me = W.fa[1].matrixWorld.elements; _x.set(-me[4], -me[5], -me[6]).normalize();
     const f0 = W.fist[1].find(q => q.visible) || W.fist[1][0];
     if (mine) { const ax = _d.copy(_x); _x.y *= 0.35; _x.normalize(); _z.set(0, 1, 0).addScaledVector(_x, -_x.y).normalize(); _y.crossVectors(_z, _x).normalize(); _q.setFromRotationMatrix(_m.makeBasis(_x, _y, _z)); for (const q of W.fist[1]) { if (!q.userData.openM) continue; q.userData.openM.scale.z = 1; q.quaternion.copy(_q); const z = q.scale.x * (q === W.fist[1][0] ? 1.08 : 1); q.position.sub(_y.set(-0.05, 0, -0.025).multiplyScalar(z).applyQuaternion(_q).addScaledVector(ax, 0.05 * z)); } }
-    const hs = sg && sg.scale.x || 1; want.copy(f0.position).addScaledVector(_x, 0.035 * hs); want.y += (0.235 + 0.014 * Math.sin(t * 2.1)) * hs;
+    const hs = sg && sg.scale.x || 1; want.copy(f0.position).addScaledVector(_x, (0.035 + 0.02 * armK) * hs); want.y += (0.235 - 0.055 * armK + 0.014 * Math.sin(t * 2.1)) * hs;
     if (fresh || pos.distanceTo(want) > 1.5) pos.copy(want); else pos.lerp(want, 1 - Math.exp(-dt * 16)); fresh = false;
     // a spell leaves the hand: flare, and take its colour
     for (const p of CLASSX.PROJ || []) if (!p.owner && !seen.has(p)) { seen.add(p); if (p.enemy || p.foe) continue; E.flare = 1; const c = p.lightC || p.glowC; if (c) { _c.set(c); tint = 5; E.to = _c.clone(); } }
