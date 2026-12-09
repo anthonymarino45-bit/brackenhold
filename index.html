@@ -7447,8 +7447,10 @@ const CARAVAN = (function () {
   const edge = (a, b) => { if (a === b) return; const d = Math.hypot(NODES[a][0] - NODES[b][0], NODES[a][1] - NODES[b][1]); ADJ[a].push([b, d]); ADJ[b].push([a, d]); };
   function rebuildGraph() { NODES.length = 0; NKEY.clear(); ADJ.length = 0; for (const r of RD) for (let i = 0; i < r.P.length - 1; i++) edge(node(r.P[i]), node(r.P[i + 1])); for (const [p, q] of LINKS) edge(node(p), node(q)); }
   function roadPoint(x, z) { const b = nearestOnRoads(x, z, 40, null); return b ? splitAt(b) : [x, z]; }
-  function dijkstra(a, b) { const N = NODES.length, D = new Array(N).fill(1e9), Pv = new Array(N).fill(-1), done = new Array(N).fill(false); D[a] = 0;
-    for (;;) { let u = -1, bd = 1e9; for (let i = 0; i < N; i++) if (!done[i] && D[i] < bd) { bd = D[i]; u = i; } if (u < 0 || u === b) break; done[u] = true; for (const [v, w] of ADJ[u]) if (D[u] + w < D[v]) { D[v] = D[u] + w; Pv[v] = u; } }
+  function dijkstra(a, b) { const N = NODES.length, D = new Float64Array(N).fill(1e18), Pv = new Int32Array(N).fill(-1), done = new Uint8Array(N); D[a] = 0;
+    const H = [[0, a]], push = e => { H.push(e); let i = H.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (H[p][0] <= H[i][0]) break; [H[p], H[i]] = [H[i], H[p]]; i = p; } },
+      pop = () => { const top = H[0], last = H.pop(); if (H.length) { H[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < H.length && H[l][0] < H[m][0]) m = l; if (r < H.length && H[r][0] < H[m][0]) m = r; if (m === i) break; [H[m], H[i]] = [H[i], H[m]]; i = m; } } return top; };
+    while (H.length) { const [du, u] = pop(); if (done[u]) continue; done[u] = 1; if (u === b) break; for (const [v, w] of ADJ[u]) if (du + w < D[v]) { D[v] = du + w; Pv[v] = u; push([D[v], v]); } }
     const out = []; for (let c = b; c >= 0; c = Pv[c]) { out.unshift(c); if (c === a) break; } return out[0] === a ? out : [a, b]; }
 
   // ---------------------------------------------------------------- stops and lines ----------------------------------------------------------------
@@ -7770,7 +7772,7 @@ const CARAVAN = (function () {
       c.wag.push(w); off -= GAPW;
     });
     // start somewhere along the round, halted at a stop
-    const h0 = R.halts[(k * 2 + 1) % R.halts.length]; c.hi = R.halts.indexOf(h0); c.s = h0.s + STOPOFF; c.state = 'halt'; c.dwell = 6 + k * 7; c.at = h0;
+    const h0 = R.halts[(L.start != null ? L.start : k * 2 + 1) % R.halts.length]; c.hi = R.halts.indexOf(h0); c.s = h0.s + STOPOFF; c.state = 'halt'; c.dwell = 6 + k * 7; c.at = h0;
     if (L.trader) c.trader = makeTrader(c, TRADERS[L.trader]);
     // a spot for boarding or speaking to the driver, one for hailing the trader on the move
     c.spot = { p: new V3(), r: 3.0, can: () => spotCan(c), label: () => spotLabel(c), go: () => spotGo(c) }; CITY_SPOTS.push(c.spot);
@@ -7817,7 +7819,7 @@ const CARAVAN = (function () {
     const acc = vt > c.v ? 0.45 : 1.1; const v0 = c.v; c.v += clamp(vt - c.v, -acc * dt, acc * dt); c.acc = (c.v - v0) / Math.max(dt, 1e-3);
     if (c.hail > 0 && !c.hailed && c.v < 0.03) { c.state = 'halt'; c.hailed = true; c.v = 0; c.at = null; if (c.trader) c.closing = false; return; }
     const step = Math.min(c.v * dt, d); c.s += step; c.ds = step;
-    if (d - step < 0.02 && c.v < 0.6) { c.s = target; c.state = 'halt'; c.v = 0; c.at = H; c.dwell = lerp(c.L.dwell[0], c.L.dwell[1], rnd()); if (c.trader) restock(c.trader); arrived(c, H, fast); }
+    if (d - step < 0.02 && c.v < 0.6) { c.s = target; c.state = 'halt'; c.v = 0; c.at = H; c.dwell = lerp(c.L.dwell[0], c.L.dwell[1], rnd()); if (c.trader) restock(c.trader); if (c.L.onHalt) try { c.L.onHalt(c, H.stop); } catch (e) { console.warn(e); } arrived(c, H, fast); }
   }
 
   // ---------------------------------------------------------------- posing ----------------------------------------------------------------
@@ -8103,8 +8105,21 @@ const CARAVAN = (function () {
   for (const c of CARS) trackRibbon(c);
   for (const c of CARS) poseCaravan(c, 0.016);
   for (const c of CARS) c.wag.forEach(w => { if (w.W.counter) w.c = c; });
-  window.__cv = { CARS, STOPS, RIDE, LINES, board, dismount, doze, logic, poseCaravan, buildLoop, at, eta, get TICKET() { return TICKET; }, set TICKET(v) { TICKET = v; }, gnd, buildHorse, buildWagon, animHorse, IDLE_H, PEOPLE, inBox };
-  return { CARS, STOPS, RIDE, LINES };
+  // more stops and lines, added by modules that load later (town_life.js): the outer roads join the graph first
+  function extend(stops, lines, traders) {
+    const NEW = []; for (const k of Object.keys(ROADS)) if (!RD.some(r => r.k === k)) { const r = { k, P: ROADS[k].map(p => [p[0], p[1]]) }; RD.push(r); NEW.push(r); }
+    for (const a of NEW) for (const end of [0, a.P.length - 1]) { const p = a.P[end], b = nearestOnRoads(p[0], p[1], 5.5, a); if (b && b.d > 0.01) { const q = splitAt(b); if (Math.hypot(q[0] - p[0], q[1] - p[1]) > 0.3) LINKS.push([p, q]); else { p[0] = q[0]; p[1] = q[1]; } } }
+    for (const r of RD) if (!NEW.includes(r)) for (const end of [0, r.P.length - 1]) { const p = r.P[end]; let best = null; for (const a of NEW) for (let i = 0; i < a.P.length - 1; i++) { const [d, qx, qz] = segDist(p[0], p[1], a.P[i], a.P[i + 1]); if (d < 5.5 && d > 0.01 && (!best || d < best.d)) best = { d, r: a, i, qx, qz }; } if (best) LINKS.push([p, splitAt(best)]); }
+    for (const k in stops) { const S = stops[k]; S.id = k; S.rp = roadPoint(S.road[0], S.road[1]); STOPS[k] = S; }
+    rebuildGraph(); for (const k in STOPS) STOPS[k].node = node(STOPS[k].rp);
+    Object.assign(TRADERS, traders || {});
+    const made = lines.map(L => { LINES.push(L); return makeCaravan(L, LINES.length - 1); });
+    for (const k in stops) { const S = stops[k]; S.lines = CARS.filter(c => c.L.pass && c.L.stops.includes(k)).map(c => ({ name: c.L.name, dests: dests(c, k).map(d => [STOPS[d.id].short.replace(/^the /, 'The '), d.fare]) })); if (placePost(S, CARS)) buildPost(S); }
+    for (const c of made) { trackRibbon(c); poseCaravan(c, 0.016); c.wag.forEach(w => { if (w.W.counter) w.c = c; }); }
+    return made;
+  }
+  window.__cv = { CARS, extend, STOPS, RIDE, LINES, board, dismount, doze, logic, poseCaravan, buildLoop, at, eta, get TICKET() { return TICKET; }, set TICKET(v) { TICKET = v; }, gnd, buildHorse, buildWagon, animHorse, IDLE_H, PEOPLE, inBox };
+  return { CARS, STOPS, RIDE, LINES, extend, TRADERS };
 })();
 
 window.CARAVAN = CARAVAN;
@@ -27363,12 +27378,14 @@ Acts you can take:\n${verbsFor(o).map(v => '- ' + v + ': ' + (EXT[v] ? EXT[v].he
   if (!window.COURT || !window.MINDS || !window.CARAVAN) return;
   const rnd = Math.random, MI = window.MINDS, CO = window.COURT;
   const GOODS = { grain: ['Grain', 4], cheese: ['Cheese', 9], honey: ['Honey', 6], eel: ['Smoked eel', 5], figs: ['Figs', 5], spice: ['Saffron', 24], cloth: ['Dyed wool', 17],
-    salt: ['Salt', 6], ale: ['Ale', 5], iron: ['Iron', 14], timber: ['Timber', 8], pelts: ['Pelts', 12], herbs: ['Herbs', 7], gems: ['Gems', 40] };
+    salt: ['Salt', 6], ale: ['Ale', 5], iron: ['Iron', 14], timber: ['Timber', 8], pelts: ['Pelts', 12], herbs: ['Herbs', 7], gems: ['Gems', 40],
+    wine: ['Seravel red', 11], oil: ['Olive oil', 9], dates: ['Dates', 6], glass: ['Desert glass', 22], amber: ['Amber', 30], saltfish: ['Salt fish', 5] };
   const GK = Object.keys(GOODS);
   // what each place makes (by name)
   const MAKES = [[/Brackenhold/, ['cloth', 'ale']], [/Fernhollow/, ['eel']], [/Millbrook/, ['cheese', 'grain']], [/Harrowby/, ['honey', 'grain']], [/Mirrowmere/, ['eel', 'salt']],
     [/Lodge/, ['pelts']], [/Ring|Heath/, ['herbs']], [/Cross/, ['grain']], [/Thrumgard/, ['iron', 'gems']], [/Krag Tuul/, ['pelts']], [/Puddingford/, ['ale', 'cheese', 'grain']],
-    [/Halvenford/, ['timber', 'herbs']], [/Aelvaren/, ['herbs', 'honey', 'timber']], [/Vaskarr/, ['salt', 'figs']], [/Emberhaven/, ['spice']], [/gnome/, ['iron']]];
+    [/Halvenford/, ['timber', 'herbs']], [/Aelvaren/, ['herbs', 'honey', 'timber']], [/Vaskarr/, ['salt', 'figs']], [/Emberhaven/, ['spice']], [/gnome/, ['iron']],
+    [/Seravel/, ['wine', 'oil']], [/Zahramar/, ['dates', 'glass', 'spice']], [/Skarnholt/, ['pelts', 'amber']], [/Tidewick/, ['saltfish', 'salt']]];
   const TR = { mk: {}, mer: [], raid: {}, escort: {}, tariff: {}, stat: {}, amb: null, nid: 1 };
   const day = () => (MI.C && MI.C.day) || 0;
   const by = id => CO.byId[id];
@@ -27386,6 +27403,7 @@ Acts you can take:\n${verbsFor(o).map(v => '- ' + v + ': ' + (EXT[v] ? EXT[v].he
   }
   function market(s) { let M = TR.mk[s.k]; if (!M) { const mk = (MAKES.find(([re]) => re.test(s.name)) || [0, ['grain']])[1]; M = TR.mk[s.k] = { makes: mk, st: {} };
       for (const g of GK) M.st[g] = mk.includes(g) ? 40 + rnd() * 20 : 8 + rnd() * 10; }
+    for (const g of GK) if (M.st[g] == null) M.st[g] = M.makes.includes(g) ? 40 : 10;   // goods added after the save was made
     Object.assign(M, { name: s.name, x: s.x, z: s.z, owner: s.owner, size: s.size, stop: s.stop }); return M; }
   const markets = () => sites().map(market);
   const price = (M, g) => Math.max(1, Math.round(GOODS[g][1] * Math.min(2.6, Math.max(0.45, Math.pow(22 / (M.st[g] + 2), 0.55)))));
@@ -27400,7 +27418,7 @@ Acts you can take:\n${verbsFor(o).map(v => '- ' + v + ': ' + (EXT[v] ? EXT[v].he
   function sendMerchant() {
     const L = markets(); if (L.length < 2 || TR.mer.length >= 7) return;
     const A = L[Math.floor(rnd() * L.length)]; let best = null;
-    for (const B of L) { if (B === A) continue; const d = Math.hypot(B.x - A.x, B.z - A.z); if (d > 700 || d < 20) continue;
+    for (const B of L) { if (B === A) continue; const d = Math.hypot(B.x - A.x, B.z - A.z); const far = /Seravel|Zahramar|Skarnholt|Tidewick/.test(A.name + B.name) ? 1300 : 700; if (d > far || d < 20) continue;
       if (CO.atWar(topId(A.owner), topId(B.owner))) continue;   // no trade between enemies
       for (const g of GK) { if (A.st[g] < 6) continue; const m = price(B, g) * (1 - tariff(B.owner)) - price(A, g) - d * 0.004 * GOODS[g][1]; if (m > 0.6 && (!best || m > best.m)) best = { B, g, m, d }; } }
     if (!best) return;
@@ -29361,7 +29379,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
         <div style="margin-top:8px"><button class="act" id="ckGo" ${sel.length >= 2 && !why ? '' : 'disabled style="opacity:.4"'}>${mode === 'cook' ? 'COOK' : 'BREW'}</button><button class="act" id="ckClr">EMPTY</button></div><div class="res">${last}</div>`;
     } else {
       body = `<div class="sub">${Object.keys(CK.known).length} of ${RC.length} recipes found.</div>` + RC.map(r => CK.known[r[2]]
-        ? `<div class="ckrow"><b>${r[3]}</b> <span class="dg">(${r[0]})</span> — ${r[1].map(itemName).join(' + ')}<br><span class="dg">${fxText(r[5])}</span></div>`
+        ? `<div class="ckrow"><b>${r[3]}</b> <span class="dg">(${r[0]})</span> — ${r[1].map(itemName).join(' + ')}<br><span class="dg">${r[7] || fxText(r[5])}</span></div>`
         : `<div class="ckrow">??? <span class="dg">(${r[0]}) — ${r[6]}</span></div>`).join('');
     }
     P.innerHTML = `<div class="box"><button class="act x" id="ckX">CLOSE</button><h2>CRAFT & COOK</h2><div class="tabs"><button data-m="craft" class="${craft ? 'on' : ''}">CRAFT</button><button data-m="cook" class="${mode === 'cook' ? 'on' : ''}">COOK</button><button data-m="brew" class="${mode === 'brew' ? 'on' : ''}">BREW</button><button data-m="book" class="${book ? 'on' : ''}">RECIPE BOOK</button></div>${body}</div>`;
@@ -29380,7 +29398,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     try { if (window.PROGX) PROGX.skillXP('forage', r ? 6 : 2); } catch (e) {}
     if (r) { const first = !CK.known[r[2]]; CK.known[r[2]] = true; addItem(r[2], 1); if (typeof sfxNote === 'function') try { sfxNote(); } catch (e) {}
       if (first) { toast(`New recipe: ${r[3]}!`); try { MINDS.C.log.unshift({ d: MINDS.C.day, txt: `You worked out how to make ${r[3]}.`, kind: 'you' }); } catch (e) {} }
-      return `${first ? '✦ New recipe! ' : ''}You made <b>${r[3]}</b>. It ${fxText(r[5])}.`; }
+      return `${first ? '✦ New recipe! ' : ''}You made <b>${r[3]}</b>. It ${r[7] || fxText(r[5])}.`; }
     const f = FAIL[m]; addItem(f[0], 1); return `That didn't work. You made <b>${f[1]}</b>.`;
   }
   function open(m) { if (INV.open) try { toggleInv(false); } catch (e) {} mode = m === 'cook' || m === 'brew' ? m : 'craft'; sel = []; last = ''; draw(); P.style.display = 'flex'; try { setEngaged(false); } catch (e) {} CK.open = true; }
@@ -29391,6 +29409,8 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
   // save
   if (window.MINDS) { const _s = MINDS.save, _l = MINDS.load; MINDS.save = () => { const S = _s(); S.cook = { known: CK.known, made: CK.made }; return S; }; MINDS.load = S => { _l(S); const c = S && S.cook; if (c) { CK.known = c.known || {}; CK.made = c.made || 0; } }; }
   CK.open_ = open; CK.redraw = draw; CK.close = close; CK.make = make; CK.RC = RC;
+  // other lands add their own dishes and draughts: [method, ingredients, id, name, icon, effects, hint, desc]
+  CK.fxText = fxText; CK.add = r => { const k = key(r[0], r[1]); if (BY[k]) return false; RC.push(r); BY[k] = r; for (const i of r[1]) if (!INGR.includes(i)) INGR.push(i); XITEMS[r[2]] = { name: r[3], icon: r[4], wt: 0.4, use: r[0] === 'cook' ? 'eat' : 'drink', val: 8 + r[1].length * 6, desc: `You made this. It ${r[7] || fxText(r[5])}.` }; return true; };
 })();
 
 // ================= HIDDEN PLACES =================
@@ -30108,7 +30128,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
 
   JB.list = () => MI.M.filter(m => m.walker).map(m => [m.first, m.voc, m.job ? m.job.st + ':' + m.job.D.stops[m.job.i].node : m.goal ? m.goal.type : '-', Math.round(m.jobRest || 0)]);
   JB.start = name => { const m = MI.M.find(x => x.first === name || x.name === name); if (!m) return 'none'; if (m.job) end(m, true); m.jobRest = 0; m.goal = null; return start(m); };
-  JB.shift = shift; JB.ANIM = ANIM;
+  JB.shift = shift; JB.ANIM = ANIM; JB.PROP = PROP; JB.handProp = handProp; JB.chestProp = chestProp; JB.hideProps = hideProps;
 })();
 
 // ================= RELATIONSHIPS YOU CAN SEE =================
@@ -30593,7 +30613,8 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
   SN.label = () => `${NAMES[pos().i]}, day ${SN.dayOf()} · Day ${C.day}`;
   SN.sun = () => val('sun');
   SN.north = 0; const wint = () => { const P = pos(); return (P.i === 3 && P.w < 0.5) || (P.nxt === 3 && P.w >= 0.5); };
-  SN.desert = 0; SN.snowy = () => SN.desert < 0.5 && (wint() || SN.north > 0.5);   // past the north pass it is always winter
+  SN.desert = 0; SN.snowy = () => SN.desert < 0.5 && (wint() || (SN.north > 0.5 && pos().i !== 1));   // past the north pass it snows all year but high summer
+  SN.NS = [0.8, 0.42, 0.85, 1.0];   // how deep the snow lies in the north, by season
   SN.wxW = k => { const P = pos(), a = WXW[P.i][k] || 1, b = WXW[P.nxt][k] || 1; return a + (b - a) * P.w; };
   SN.set = i => { SN.off = 0; SN.off = i + 0.4 - yp(); apply(true); return NAMES[i]; };   // for tests (SN.off = 0 puts the calendar back)
 
@@ -30636,7 +30657,7 @@ void main(){ vec3 c = texture2D(tC, vUv).rgb; float z = lin(vUv), a = 0., w = 0.
     const nk = SN.north = typeof AREA !== 'undefined' && AREA && AREA.name === 'city' ? sm(690, 815, PL.pos.z) : 0, wv = k => mix(val(k), V[3][k], nk); const P = pos(), l = wv('leaf'), g = wv('grass'), gr = mix(val('ground'), [1, 1, 1], nk);
     U.uLeaf.value.set(...l); U.uLeaf2.value.set(...wv('leaf2')); U.uGrass.value.set(...g); U.uGround.value.set(...gr); U.uGrassK.value = wv('gk');
     // snow builds over the first winter day and while it snows, and melts away as spring comes in
-    let s = wv('snow'); if (window.WEATHER && SN.snowy()) s = Math.min(1, s + 0.12 * WEATHER.k.rain);
+    let s = wv('snow'); if (nk > 0) { const P2 = pos(), ns = SN.NS[P2.i] + (SN.NS[P2.nxt] - SN.NS[P2.i]) * P2.w; s = s + (ns - s) * nk; } if (window.WEATHER && SN.snowy()) s = Math.min(1, s + 0.12 * WEATHER.k.rain);
     const dk = SN.desert = typeof AREA !== 'undefined' && AREA && AREA.name === 'city' && PL.pos.x > -900 ? 1 - sm(-1110, -1030, PL.pos.z) : 0; if (dk > 0) { s *= 1 - dk; U.uGround.value.lerp(new U.uGround.value.constructor(1, 1, 1), dk); }
     U.uSnow.value = s; SN.i = P.i; SN.nxt = P.nxt; SN.w = P.w;
   }
@@ -31432,10 +31453,10 @@ const COAST = window.COAST = { boats: [], on: null, oil: 0 };
 
   // ===================== the sea =====================
   const sea = (() => { const nrm = RZ.sets.water.nrm.clone(); nrm.wrapS = nrm.wrapT = THREE.RepeatWrapping; nrm.needsUpdate = true;
-    const u = { uT: { value: 0 }, tNz: { value: RZ.noise } }, mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2, metalness: 0, normalMap: nrm, normalScale: new THREE.Vector2(0.55, 0.55), transparent: true, envMapIntensity: 0.9 });
+    const u = { uT: { value: 0 }, tNz: { value: RZ.noise }, uAmp: { value: 1 } }, mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.2, metalness: 0, normalMap: nrm, normalScale: new THREE.Vector2(0.55, 0.55), transparent: true, envMapIntensity: 0.9 });
     mat.onBeforeCompile = sh => { Object.assign(sh.uniforms, u);
-      sh.vertexShader = 'attribute float aDep; varying float vDep; varying vec3 vSW; uniform float uT;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-  vDep = aDep; transformed.y += (sin(position.x * 0.11 + uT * 0.9) * 0.1 + sin(position.z * 0.16 + uT * 1.25) * 0.07 + sin((position.x + position.z) * 0.33 + uT * 1.8) * 0.03) * smoothstep(0.2, 3.0, aDep); vSW = transformed;`);
+      sh.vertexShader = 'attribute float aDep; varying float vDep; varying vec3 vSW; uniform float uT; uniform float uAmp;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+  vDep = aDep; transformed.y += (sin(position.x * 0.11 + uT * 0.9) * 0.1 + sin(position.z * 0.16 + uT * 1.25) * 0.07 + sin((position.x + position.z) * 0.33 + uT * 1.8) * 0.03) * smoothstep(0.2, 3.0, aDep) * uAmp; vSW = transformed;`);
       sh.fragmentShader = 'varying float vDep; varying vec3 vSW; uniform float uT; uniform sampler2D tNz;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
   { float d = max(vDep, 0.0), dk = 1.0 - exp(-d * 0.42); vec3 nz = texture2D(tNz, vSW.xz / 13.0 + vec2(uT * 0.006, -uT * 0.004)).rgb; float nb = texture2D(tNz, vSW.xz / 3.1 - uT * 0.012).g, big = texture2D(tNz, vSW.xz / 160.0 + uT * 0.002).r;
   diffuseColor.rgb = mix(vec3(0.085, 0.30, 0.29), mix(vec3(0.008, 0.062, 0.09), vec3(0.012, 0.085, 0.112), big), dk); diffuseColor.a = mix(0.35, 0.97, smoothstep(0.0, 2.4, d));
@@ -31588,25 +31609,25 @@ const COAST = window.COAST = { boats: [], on: null, oil: 0 };
   const R_ = COAST.row = { b: null, ph: 0, sp: 0, pull: 0 }; let SC = null, scN = 0;
   const solid = (x, z) => { if (scN !== CITY_COLL.length) { scN = CITY_COLL.length; SC = CITY_COLL.filter(c => (c.x !== undefined ? c.x : c.box[0]) < -1150); } for (const c of SC) if (c.x !== undefined && Math.abs(c.x - x) < c.r + 0.8 && Math.hypot(c.x - x, c.z - z) < c.r + 0.75) return true; for (const d of DECKS) if (x > d[0] - 0.6 && x < d[1] + 0.6 && z > d[2] - 0.6 && z < d[3] + 0.6) return true; return false; };
   const wet = (x, z) => x < -1140 && x > WORLD.x0 + 14 && z > -1020 && z < WORLD.z1 - 20 && gy(x, z) < SEA_Y - 0.32 && !solid(x, z);
-  function embark(b) { if (R_.b || travelling || (window.MOUNT && MOUNT.riding)) return; travelling = true; fadeEl.classList.add('on'); setTimeout(() => { R_.b = b; COAST.on = b; R_.sp = 0; R_.vis = [SWORD.visible, SHIELDS.map(s => s.visible)]; SWORD.visible = false; for (const s of SHIELDS) s.visible = false; PL.attack = null; PL.vel.set(0, 0, 0); PL.pos.set(b.x, 0, b.z); cam.yaw = b.yaw + PI; oars.forEach(o => o.visible = true); fadeEl.classList.remove('on'); travelling = false; toast('Rowing: W A S D · Shift to pull hard · E to step out'); }, 320); }
+  function embark(b) { if (R_.b || travelling || (window.MOUNT && MOUNT.riding)) return; travelling = true; fadeEl.classList.add('on'); setTimeout(() => { R_.b = b; COAST.on = b; R_.sp = 0; R_.vis = [SWORD.visible, SHIELDS.map(s => s.visible)]; SWORD.visible = false; for (const s of SHIELDS) s.visible = false; PL.attack = null; PL.vel.set(0, 0, 0); PL.pos.set(b.x, 0, b.z); cam.yaw = b.yaw + PI; oars.forEach(o => o.visible = !b.sail); fadeEl.classList.remove('on'); travelling = false; toast(b.sail ? 'Sailing: W A S D to steer · the wind fills the sail · Shift to trim hard · E to step out' : 'Rowing: W A S D · Shift to pull hard · E to step out'); }, 320); }
   function ashore(b) { for (let d = 1.6; d <= 5; d += 0.6) for (let k = 0; k < 16; k++) { const a = b.yaw + k * TAU / 16, x = b.x + Math.sin(a) * d, z = b.z + Math.cos(a) * d; if (gy(x, z) < SEA_Y - 0.5) continue; if (CITY_COLL.some(c => c.x !== undefined && Math.hypot(c.x - x, c.z - z) < c.r + 0.35)) continue; return [x, z]; } return null; }
   function land(now) { const b = R_.b; if (!b) return; const go = () => { const p = ashore(b) || [b.x + Math.cos(b.yaw) * 1.5, b.z - Math.sin(b.yaw) * 1.5]; R_.b = null; COAST.on = null; PL.pos.set(p[0], 0, p[1]); PL.yaw = Math.atan2(p[0] - b.x, p[1] - b.z); W.root.rotation.set(0, PL.yaw, 0); W.spine.rotation.set(0, 0, 0); W.neck.rotation.set(0, 0, 0); W.hips.rotation.set(0, 0, 0); SWORD.visible = R_.vis[0]; SHIELDS.forEach((s, i) => s.visible = R_.vis[1][i]); oars.forEach(o => o.visible = false); }; if (now) return go(); travelling = true; fadeEl.classList.add('on'); setTimeout(() => { go(); fadeEl.classList.remove('on'); travelling = false; }, 260); }
   COAST.embark = embark; COAST.land = land;
   for (const b of COAST.boats) { const sp = { p: new V3(b.x, 0, b.z), r: 3.4, can: () => { sp.p.set(b.x, 0, b.z); return !R_.b && !(window.MOUNT && MOUNT.riding); }, label: () => 'Take the rowboat', go: () => embark(b) }; CITY_SPOTS.push(sp); }
   const angW = a => Math.atan2(Math.sin(a), Math.cos(a));
   function rowTick(dt) { const b = R_.b, fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), iz = (K.KeyW || K.ArrowUp ? 1 : 0) - (K.KeyS || K.ArrowDown ? 1 : 0), ix = (K.KeyD || K.ArrowRight ? 1 : 0) - (K.KeyA || K.ArrowLeft ? 1 : 0), wx = fx * iz - fz * ix, wz = fz * iz + fx * ix, go = Math.hypot(wx, wz) > 0.1, hard = K.ShiftLeft || K.ShiftRight; let want = 0;
-    if (go) { const dy = angW(Math.atan2(wx, wz) - b.yaw); b.yaw += Math.max(-1.25 * dt, Math.min(1.25 * dt, dy)); want = (hard ? 7.4 : 5.2) * Math.max(0.15, Math.cos(dy)); }
+    if (go) { const dy = angW(Math.atan2(wx, wz) - b.yaw); b.yaw += Math.max(-1.25 * dt, Math.min(1.25 * dt, dy)); want = (hard ? 7.4 : 5.2) * (b.kf ? b.kf(hard) : 1) * Math.max(0.15, Math.cos(dy)); }
     R_.sp += Math.max(-1.6 * dt, Math.min(2.2 * dt, want - R_.sp)); R_.pull += ((go ? 1 : 0) - R_.pull) * Math.min(1, dt * 3); R_.ph += dt * (go ? (hard ? 4.2 : 3) : 0.4); const v = R_.sp * (1 + 0.16 * R_.pull * Math.sin(R_.ph)), nx = b.x + Math.sin(b.yaw) * v * dt, nz = b.z + Math.cos(b.yaw) * v * dt, nose = [Math.sin(b.yaw) * 1.5, Math.cos(b.yaw) * 1.5];
     if (wet(nx, nz) && wet(nx + nose[0], nz + nose[1])) { b.x = nx; b.z = nz; } else if (wet(nx, b.z) && Math.abs(nx - b.x) > 1e-4) { b.x = nx; R_.sp *= 0.96; } else if (wet(b.x, nz)) { b.z = nz; R_.sp *= 0.96; } else R_.sp *= Math.max(0, 1 - dt * 6);
     b.g.position.x = b.x; b.g.position.z = b.z; b.g.rotation.y = b.yaw; for (const n of NEAR) if (n[0] === b.g) { n[1] = b.x; n[2] = b.z; }
-    if (go && !AU.muted && (R_.lap = (R_.lap || 0) - dt) <= 0) { R_.lap = hard ? 1.5 : 2.1; try { DGK.snd.noise(0.018, 900, 0.5); } catch (_) {} } }
+    if (go && !b.sail && !AU.muted && (R_.lap = (R_.lap || 0) - dt) <= 0) { R_.lap = hard ? 1.5 : 2.1; try { DGK.snd.noise(0.018, 900, 0.5); } catch (_) {} } }
   { const _up = updatePlayer; updatePlayer = function (dt, time) { if (!R_.b) return _up(dt, time); if (PL.dead || AREA !== AREAS.city) { land(true); return _up(dt, time); } try { rowTick(dt); } catch (e) { if (!R_.err) { R_.err = e; console.error('row', e); } } _up(dt, time); if (!R_.b) return; const b = R_.b; PL.pos.set(b.x, 0, b.z); PL.yaw = b.yaw + PI; PL.vel.set(0, 0, 0); PL.speed = PL.speedN = PL.moveBlend = 0; PL.attack = PL.queued = null; PL.block = false; PL.air = false; PL.jy = PL.jv = 0; PL.crouch = false; PL.cr = 0; PL.swim = false; }; }
   const _a = new V3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _UP = new V3(0, 1, 0);
-  { const _ub = updateBody; updateBody = function (dt, time) { _ub(dt, time); if (!R_.b) return; try { const b = R_.b, P = W.root, p = R_.ph, k = 0.25 + 0.75 * R_.pull, rz = Math.cos(p), ry = Math.sin(p); b.g.updateMatrixWorld(true);
+  { const _ub = updateBody; updateBody = function (dt, time) { _ub(dt, time); if (!R_.b) return; try { const b = R_.b, P = W.root, p = R_.ph, k = b.sail ? 0 : 0.25 + 0.75 * R_.pull, rz = Math.cos(p), ry = Math.sin(p); b.g.updateMatrixWorld(true);
       // sitting on the middle thwart, back to the bow
-      P.position.copy(b.g.localToWorld(_a.set(0, 0.2, -0.1))); b.g.getWorldQuaternion(_q); P.quaternion.copy(_q).multiply(_q2.setFromAxisAngle(_UP, PI)); W.hips.position.set(W.hips.position.x, 0.115, W.hips.position.z); W.hips.rotation.set(0, 0, 0); W.spine.rotation.set(0.08 + 0.34 * rz * k, 0, 0); W.neck.rotation.set(-0.06 - 0.2 * rz * k, Math.sin(time * 0.5) * 0.25, 0); P.updateMatrixWorld(true);
+      P.position.copy(b.g.localToWorld(b.seat ? _a.set(...b.seat) : _a.set(0, 0.2, -0.1))); b.g.getWorldQuaternion(_q); P.quaternion.copy(_q).multiply(_q2.setFromAxisAngle(_UP, b.sail ? 0 : PI)); W.hips.position.set(W.hips.position.x, 0.115, W.hips.position.z); W.hips.rotation.set(0, 0, 0); W.spine.rotation.set(0.08 + 0.34 * rz * k, 0, 0); W.neck.rotation.set(-0.06 - 0.2 * rz * k, Math.sin(time * 0.5) * 0.25, 0); P.updateMatrixWorld(true);
       for (const s of [1, -1]) { _a.set(0.15 * s, -0.16, 0.72); P.localToWorld(_a); ik2(W.th[s], W.sn[s], TH, SH, _a.clone(), new V3(0.15 * s, 1, 0.3).applyQuaternion(P.quaternion), 1); W.sn[s].getWorldQuaternion(_q2); W.ft[s].quaternion.copy(_q2.invert().multiply(P.quaternion)); }
-      for (const s of [1, -1]) { const hl = P.localToWorld(new V3(0.2 * s, 0.4 + 0.07 * ry * k, 0.4 + 0.2 * rz * k)), w = ik2(W.ua[s], W.fa[s], UA, FA, hl.clone(), new V3(0.8 * s, -1, -0.5).applyQuaternion(P.quaternion), -1), hand = w || hl, fq = P.quaternion.clone().multiply(shQ([s, 0, 0.1])).multiply(FIST_ROT); for (const f of W.fist[s]) { f.position.copy(hand); f.quaternion.copy(fq); }
+      for (const s of [1, -1]) { const hl = P.localToWorld(b.sail ? new V3(0.19 * s, 0.33, 0.36) : new V3(0.2 * s, 0.4 + 0.07 * ry * k, 0.4 + 0.2 * rz * k)), w = ik2(W.ua[s], W.fa[s], UA, FA, hl.clone(), new V3(0.8 * s, -1, -0.5).applyQuaternion(P.quaternion), -1), hand = w || hl, fq = P.quaternion.clone().multiply(shQ([s, 0, 0.1])).multiply(FIST_ROT); for (const f of W.fist[s]) { f.position.copy(hand); f.quaternion.copy(fq); }
         const o = oars[s > 0 ? 0 : 1], lock = b.g.localToWorld(new V3(-s * 0.7, 0.5, 0.2)), dir = lock.clone().sub(hand).normalize(); o.position.copy(lock); o.quaternion.setFromUnitVectors(_UP, dir); }
       for (const s of [1, -1]) { W.paul[s].quaternion.identity().slerp(W.ua[s].quaternion, 0.3); W['lpaul' + s].quaternion.identity().slerp(W.ua[s].quaternion, 0.3); W.knee[s].quaternion.identity().slerp(W.sn[s].quaternion, 0.5); W.tas[s].rotation.set(-1.0, 0, 0); } for (const sk of SKIRTS) for (const s of [1, -1]) sk[s].rotation.set(-1.15 * sk.k, 0, 0); P.updateMatrixWorld(true); } catch (e) { if (!R_.err2) { R_.err2 = e; console.error('row pose', e); } } }; }
   { const _ua = updateArea; updateArea = function (dt) { _ua(dt); if (R_.b && !DLG.open && !travelling) { const s = ashore(R_.b); INTERACT = { label: s ? 'Step ashore' : 'Slip into the water', sub: 'Shift to pull hard · the boat waits for you', go: () => land(false) }; promptEl.classList.add('show'); promptEl.innerHTML = `<kbd>E</kbd>${INTERACT.label}<small>${INTERACT.sub}</small>`; } }; }
@@ -31623,6 +31644,7 @@ const COAST = window.COAST = { boats: [], on: null, oil: 0 };
     for (const [g, y, s, k = 1] of BOB) if (g.visible) { g.position.y = y + Math.sin(t * 0.9 + s) * 0.07; g.rotation.x = Math.sin(t * 0.7 + s * 2) * 0.016 * (1 + k); g.rotation.z = Math.sin(t * 0.8 + s) * 0.02 * (1 + k); }
     const ni = !window.DAYN || !DAYN.S ? 0 : 1 - (DAYN.S.D ?? 1); lampG.visible = !!F().cs_lamp && ni > 0.25; if (lampG.visible) lampG.rotation.y = t * 0.45;
     for (const q of gulls) { q.a += dt * q.v; const x = q.c[0] + Math.cos(q.a) * q.r, z = q.c[1] + Math.sin(q.a) * q.r; q.g.visible = Math.hypot(px - x, pz - z) < 170 && ni < 0.6; if (!q.g.visible) continue; q.g.position.set(x, 4 + q.h + Math.sin(t * 0.5 + q.s) * 2, z); q.g.rotation.set(0, -q.a, -0.25); const f = Math.sin(t * 5 + q.s) * (Math.sin(t * 0.37 + q.s) > 0 ? 0.5 : 0.08); q.wg[0].rotation.z = f + 0.1; q.wg[1].rotation.z = -f - 0.1; } });
+  Object.assign(COAST, { hull, rig, skiff, at, BOB, near, NEAR, wet, oars, T, WOOD, DARK, ROPE, SAIL, IRON, limb, finish: g => finish(g), cc });
   LND.buildChunks();
   { const mine = NPCS.splice(n0); setTimeout(() => NPCS.push(...mine), 0); COAST.folk = mine; }
 }
@@ -31874,6 +31896,7 @@ const DESERTX = window.DESERTX = {};
 
   const waterMat = () => { const t = RZ.sets.water.nrm.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(0.16, 0.16); t.needsUpdate = true; const w = new THREE.MeshStandardMaterial({ color: 0x2a8a90, roughness: 0.14, normalMap: t, normalScale: new THREE.Vector2(0.3, 0.3), transparent: true, opacity: 0.8, emissive: 0x062a2c, emissiveIntensity: 0.4 }); w.name = 'rz'; return w; };
   let canalW = null, poolW = null;
+  DESERTX.canal = () => canalW;
   DESERTX.water = () => { if (!canalW) return; const f = !!F().dz_river; canalW.position.y = f ? D0.y - 0.42 : D0.y - 1.52; canalW.material.color.setHex(f ? 0x2a8a90 : 0x5a4a2a); canalW.material.emissive.setHex(f ? 0x062a2c : 0x0); poolW.position.y = f ? D0.y - 0.5 : D0.y - 1.35; };
 
   function* scenery() { const r = mulberry32(8811), C = [], cc = (x, z, q, h) => C.push(h === undefined ? { x, z, r: q } : { x, z, r: q, h }), rm = DGK.tri(REDR), sm = DGK.tri(STONE);
@@ -37452,6 +37475,1088 @@ window.SCULPT = (() => {
   SM._ = { kind, fits, units, cells, pend, isSplit: o => split.has(o), assess };
   SM.stat = () => ({ cells: cells.size, on: [...cells.values()].filter(c => c.on).length, dirty: [...cells.values()].filter(c => c.dirty).length, units: units.size, pend: pend.size, pieces: G.children.length, verts: SM.verts, built: SM.built, letGo: SM.letGo, hidden: SM.hidden, pruned: SM.pruned, groups: groups.length });
 })();
+
+// ================= TOWN LIFE: Tidewick, Skarnholt, Zahramar and Seravel at work, on errands, and round their evening fires =================
+// Each of the four new towns gets ordinary townsfolk with a trade, a home and a day: out at dawn, at work through the morning and the
+// afternoon, a bite at noon, errands and talk in the evening, indoors at night. They walk real paths: a grid laid over the town and
+// cleared of every wall, fence, stall and steep step. Small jobs rotate among them from day to day. The Four Winds Company's wagons
+// carry each land's goods round all four towns (and will carry you, for a fare). When a town's great trouble is ended, it shows.
+// Loads last: its people join the end of NPCS (saves know people by their place in the list).
+// Handle: window.TOWNLIFE { T, P, day(), now(id), path(T, ax, az, bx, bz) }
+(function () { try {
+  if (!window.LND || !LND.folk || typeof districtCfg !== 'function' || !window.JOBS || !JOBS.ANIM) return;
+  const PI = Math.PI, TAU = PI * 2, J = window.JOBS, CFG = districtCfg().towns, F = () => LND.st.r;
+  const TL = window.TOWNLIFE = { T: [], P: [], d: 0, lastH: null, on: true };
+  const hour = () => (window.DAYN ? DAYN.hour() : 12);
+  TL.day = () => TL.d;
+  const hsh = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; };
+  const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
+  const yawTo = (ax, az, bx, bz) => Math.atan2(bx - ax, bz - az);
+  const gy = (x, z) => WH(x, z);
+
+  // ---------------------------------------------------------------- the four towns ----------------------------------------------------------------
+  // spots are [x, z, yaw]; a job is a place, a pose and what the hands hold. 'haul' jobs carry a load between two places.
+  // behind(stall centre, square centre): where a stallholder stands, facing the buyers
+  const behind = (sx, sz, cx, cz, d = 1.5) => { const l = Math.hypot(sx - cx, sz - cz) || 1, ux = (sx - cx) / l, uz = (sz - cz) / l; return [sx + ux * d, sz + uz * d, yawTo(sx, sz, cx, cz)]; };
+  const door = (race, kind, i = 0, d = 1.3) => { const L = /^sp:/.test(kind) ? LND.districts.find(s => s.race === race && s.def && s.def.sp === kind.slice(3)) : LND.districts.filter(s => s.race === race && s.kind === kind)[i]; if (!L || !L.out) return null; const ux = L.out.x - L.x, uz = L.out.z - L.z, l = Math.hypot(ux, uz) || 1; return [L.out.x + ux / l * d, L.out.z + uz / l * d, yawTo(L.out.x, L.out.z, L.x, L.z) + PI]; };
+  const TX0 = SEA_TOWN[0], TZ0 = SEA_TOWN[1];
+  const MX = 252, MZ = -1325;   // Zahramar's market well
+  const TOWNS = [
+    { id: 'tide', race: 'tide', name: 'Tidewick', c: [TX0, TZ0], sq: [TX0, TZ0, 4.6], flag: 'f_tide', ready: () => true, sea: true,
+      jobs: () => [
+        { role: 'Fishwife', at: behind(TX0 - 9, TZ0 + 9, TX0, TZ0), anim: 'hawk', hand: [['fish', 1]], fem: true, say: ['Herring! Fresh as this morning!', 'Mackerel, two a copper!', 'Who wants a fish that looks at them?'] },
+        { role: 'Fishwife', at: behind(TX0 - 9.4, TZ0 - 8.6, TX0, TZ0), anim: 'arrange', fem: true, say: ['Smoked or fresh, love?', 'Mind the drips.'] },
+        { role: 'Rope-walker', at: behind(TX0 + 9.4, TZ0 + 8.6, TX0, TZ0), anim: 'fold', say: ['Good hemp, laid right-handed.', 'Rope! Rope that will not part!'] },
+        { role: 'Shellmonger', at: behind(TX0 - 4, TZ0 + 12.4, TX0, TZ0), anim: 'arrange', say: ['Cockles! Whelks!'] },
+        { role: 'Netmaker', at: [QUAY_X + 6.5, TZ0 - 6, -PI / 2], anim: 'sew', hand: [['cloth', 1]], say: ['Every hole in this net is a fish that got away and told his friends.'] },
+        { role: 'Netmaker', at: [QUAY_X + 6.5, TZ0 + 20, -PI / 2], anim: 'sew', hand: [['cloth', 1]], fem: true },
+        { role: 'Shipwright', at: [QUAY_X + 6.5, TZ0 - 22, -PI / 2], anim: 'hammer', hand: [['mallet', -1]], ground: 'block', say: ['Oak for the ribs, pine for the planks, and pitch for everything.'] },
+        { role: 'Porter', haul: [[QUAY_X + 6.5, TZ0 + 6, -PI / 2], door('tide', 'special', 0, 1.1)], load: 'crate', say: ['Mind your backs!', 'Last one. Always the last one.'] },
+        { role: 'Porter', haul: [[QUAY_X + 6.5, TZ0 + 32, -PI / 2], door('tide', 'store', 0, 1.1)], load: 'crate' },
+        { role: 'Smith\'s hand', at: door('tide', 'smith', 0, 1.6), anim: 'crank', ground: 'wheel', say: ['Blades sharpened! Hooks, knives, harpoons!'] },
+        { role: 'Launderer', at: door('tide', 'inn', 0, 1.8), anim: 'scrub', ground: 'tub', fem: true },
+        { role: 'Salter', at: door('tide', 'special', 0, 2.2), anim: 'load', ground: 'barrel', say: ['Salt, fish, salt, fish. You learn to love it. Or you don\'t.'] },
+      ] },
+    { id: 'north', race: 'north', name: 'Skarnholt', c: [-56, 994], sq: [-56, 994, 4.2], flag: 'f_north', ready: () => !!(window.NORTHX && NORTHX.loaded),
+      jobs: () => [
+        { role: 'Woodsplitter', at: [-56 + 9, 994 - 9, PI * 0.75], anim: 'hammer', hand: [['mallet', -1]], ground: 'block', say: ['One log for the fire, one for tomorrow, one for the winter after.'] },
+        { role: 'Woodsplitter', at: [-56 - 12, 994 + 9, -PI * 0.25], anim: 'hammer', hand: [['mallet', -1]], ground: 'block' },
+        { role: 'Hide-scraper', at: door('north', 'store', 0, 1.8), anim: 'scrub', ground: 'tub', fem: true, say: ['Elk hide. Smells worse than it looks. Feel how soft though.'] },
+        { role: 'Furrier', at: door('north', 'store', 0, 1.1), anim: 'fold', say: ['Fox, wolf, marten. All warm. None of them asked to be.'] },
+        { role: 'Sled-maker', at: door('north', 'home', 1, 1.6), anim: 'whittle', hand: [['stick', 1]], say: ['Ash for the runners. Birch for everything else.'] },
+        { role: 'Grinder', at: door('north', 'smith', 0, 1.7), anim: 'crank', ground: 'wheel', say: ['Axes! Bring me your dull axes!'] },
+        { role: 'Mead-wife', at: door('north', 'inn', 0, 1.8), anim: 'knead', ground: 'tub', fem: true, say: ['Honey, water, a song, and patience. Mostly patience.'] },
+        { role: 'Wood-carrier', haul: [[-56 + 10.5, 994 - 7, PI * 0.75], door('north', 'inn', 0, 1.1)], load: 'crate', say: ['The fire eats more than the jarl.'] },
+        { role: 'Wood-carrier', haul: [[-56 - 13.5, 994 + 7, -PI * 0.25], door('north', 'temple', 0, 1.1)], load: 'crate' },
+        { role: 'Weaver', at: door('north', 'home', 3, 1.6), anim: 'sew', hand: [['cloth', 1]], fem: true },
+        { role: 'Ice-cutter', at: door('north', 'special', 2, 1.8), anim: 'load', ground: 'barrel' },
+      ] },
+    { id: 'sand', race: 'sand', name: 'Zahramar', c: [292, -1330], sq: [MX, MZ, 3.4], flag: 'f_sand', ready: () => !!(window.DESERTX && DESERTX.loaded),
+      jobs: () => [
+        ...[[-7, 8.6], [0.5, 9], [-7, -8.6], [0.5, -9], [9, 6.2], [9, -6.2]].map(([dx, dz], i) => ({ role: ['Date-seller', 'Spice-seller', 'Potter', 'Cloth-seller', 'Fig-seller', 'Water-seller'][i], at: behind(MX + dx, MZ + dz, MX, MZ, 1.6), anim: i % 2 ? 'arrange' : 'hawk', fem: i === 1 || i === 3,
+          say: [['Dates! Sweet as the river was!', 'Taste one. Go on. Now you must buy.'], ['Saffron, cumin, the red and the gold!'], ['Pots for water, pots for oil, pots for keeping secrets.'], ['Indigo! Madder! Cloth for a queen!'], ['Figs, plump as a priest!'], ['Cool water! A copper a cup!']][i] })),
+        { role: 'Water-carrier', haul: [[301, -1300, PI / 2], [MX + 2.2, MZ, -PI / 2]], load: 'crate', say: ['Up from the canal, down to the well, up from the canal...'] },
+        { role: 'Water-carrier', haul: [[301, -1352, PI / 2], door('sand', 'inn', 0, 1.1)], load: 'crate', fem: true },
+        { role: 'Glass-grinder', at: door('sand', 'special', 0, 1.7), anim: 'crank', ground: 'wheel', say: ['The wheel does the work. I do the swearing.'] },
+        { role: 'Potter', at: door('sand', 'store', 0, 1.8), anim: 'knead', ground: 'tub', say: ['Clay from the canal bed. The only thing the canal gives us now.'] },
+        { role: 'Weaver', at: door('sand', 'home', 2, 1.6), anim: 'sew', hand: [['cloth', 1]], fem: true },
+        { role: 'Date-picker', at: [301, -1340, PI / 2], anim: 'pick', hand: [['herbs', 1]] },
+      ] },
+    { id: 'emp', race: 'emp', name: 'Seravel', c: [1250, 40], sq: [1248, 62, 3.6], flag: 'f_emp', ready: () => !!(window.EMPIREX && EMPIREX.loaded), vineyard: true,
+      jobs: (T) => [
+        ...[0, 1, 2, 3].map(i => ({ role: 'Vine-dresser', at: T.vine ? T.vine.spot(i) : door('emp', 'home', i, 1.8), anim: 'pick', hand: [['herbs', 1]], fem: i % 2 === 0, say: ['Grapes off the old terraces!', 'The empire planted these. They are the only thing it left that still works.', 'One for the basket, one for me.'] })),
+        { role: 'Vintner\'s hand', haul: [T.vine ? T.vine.spot(4) : [1248 + 6, 62 + 5, 0], door('emp', 'sp:brewery', 0, 1.1)], load: 'crate', say: ['Mind the grapes!', 'Last basket. Then the next last basket.'] },
+        { role: 'Olive presser', at: door('emp', 'sp:brewery', 0, 1.9), anim: 'crank', ground: 'wheel', say: ['Turn, turn, turn. The oil does not hurry, so neither do I.'] },
+        { role: 'Column-carver', at: door('emp', 'temple', 0, 2.4), anim: 'hammer', hand: [['mallet', -1]], ground: 'block', say: ['Marble from the old forum. Waste not.'] },
+        { role: 'Mosaic mender', at: [1248 + 5, 62 - 4.5, -PI / 2], anim: 'pick', say: ['Four thousand little stones and every one of them in the wrong place.'] },
+        { role: 'Scribe', at: door('emp', 'store', 0, 1.6), anim: 'write', hand: [['board', 1]], say: ['Name, trade, debts. Mostly debts.'] },
+        { role: 'Stone-robber', haul: [[1248 - 7, 62 + 6, PI / 2], door('emp', 'smith', 0, 1.1)], load: 'crate', say: ['It is not stealing if the emperor is dead.'] },
+        { role: 'Goatherd', at: door('emp', 'home', 3, 2.0), anim: 'staff', hand: [['staff', 1]] },
+        { role: 'Launderer', at: door('emp', 'inn', 0, 1.9), anim: 'scrub', ground: 'tub', fem: true },
+      ] },
+  ];
+
+  // ---------------------------------------------------------------- the walking grid ----------------------------------------------------------------
+  const CS = 0.6, RAD = 0.36;
+  function deckY(x, z) { for (const d of DECKS) if (x > d[0] && x < d[1] && z > d[2] && z < d[3]) return d[4]; return null; }
+  function hAt(T, x, z) { if (T.sea) { const d = deckY(x, z); if (d != null) return d; } return gy(x, z); }
+  function buildGrid(T) {
+    const [x0, x1, z0, z1] = T.bb, nx = Math.ceil((x1 - x0) / CS), nz = Math.ceil((z1 - z0) / CS), N = nx * nz, blk = new Uint8Array(N), H = new Float32Array(N);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const x = x0 + (i + 0.5) * CS, z = z0 + (j + 0.5) * CS, h = hAt(T, x, z); H[j * nx + i] = h; if (T.sea && h < SEA_Y + 0.35) blk[j * nx + i] = 1; }
+    for (const c of CITY_COLL) { let a, b, cz0, cz1; if (c.box) { a = c.box[0] - RAD; b = c.box[1] + RAD; cz0 = c.box[2] - RAD; cz1 = c.box[3] + RAD; } else { a = c.x - c.r - RAD; b = c.x + c.r + RAD; cz0 = c.z - c.r - RAD; cz1 = c.z + c.r + RAD; }
+      if (b < x0 || a > x1 || cz1 < z0 || cz0 > z1) continue;
+      const i0 = Math.max(0, Math.floor((a - x0) / CS)), i1 = Math.min(nx - 1, Math.floor((b - x0) / CS)), j0 = Math.max(0, Math.floor((cz0 - z0) / CS)), j1 = Math.min(nz - 1, Math.floor((cz1 - z0) / CS));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const x = x0 + (i + 0.5) * CS, z = z0 + (j + 0.5) * CS; if (c.box || Math.hypot(x - c.x, z - c.z) < c.r + RAD) blk[j * nx + i] = 1; } }
+    for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) { const k = j * nx + i, h = H[k]; if (Math.abs(H[k + 1] - h) > 0.42 || Math.abs(H[k - 1] - h) > 0.42 || Math.abs(H[k + nx] - h) > 0.42 || Math.abs(H[k - nx] - h) > 0.42) blk[k] = 1; }
+    for (let i = 0; i < nx; i++) { blk[i] = 1; blk[(nz - 1) * nx + i] = 1; } for (let j = 0; j < nz; j++) { blk[j * nx] = 1; blk[j * nx + nx - 1] = 1; }
+    T.G = { x0, z0, nx, nz, blk, H };
+  }
+  const cellOf = (G, x, z) => [Math.floor((x - G.x0) / CS), Math.floor((z - G.z0) / CS)];
+  const free = (G, i, j) => i >= 0 && j >= 0 && i < G.nx && j < G.nz && !G.blk[j * G.nx + i];
+  function nearestFree(G, x, z, maxR = 14) {
+    const [ci, cj] = cellOf(G, x, z); if (free(G, ci, cj)) return [ci, cj];
+    for (let r = 1; r <= maxR; r++) { let best = null, bd = 1e9; for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) { if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue; if (free(G, ci + di, cj + dj)) { const d = di * di + dj * dj; if (d < bd) { bd = d; best = [ci + di, cj + dj]; } } } if (best) return best; }
+    return null;
+  }
+  const cx = (G, i) => G.x0 + (i + 0.5) * CS, cz = (G, j) => G.z0 + (j + 0.5) * CS;
+  function los(G, ax, az, bx, bz) { const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / (CS * 0.5)); for (let k = 1; k < n; k++) { const t = k / n, [i, j] = cellOf(G, ax + (bx - ax) * t, az + (bz - az) * t); if (!free(G, i, j)) return false; } return true; }
+  // A* over the grid (8 ways, no cutting corners), then pulled straight wherever the way is clear
+  function path(T, ax, az, bx, bz) {
+    const G = T.G; if (!G) return null; const s = nearestFree(G, ax, az, 6), e = nearestFree(G, bx, bz); if (!s || !e) return null;
+    const nx = G.nx, S = s[1] * nx + s[0], E = e[1] * nx + e[0]; if (S === E) return [[cx(G, e[0]), cz(G, e[1])]];
+    const N = nx * G.nz, gS = TL._g && TL._g.length >= N ? TL._g : (TL._g = new Float32Array(N)), pv = TL._p && TL._p.length >= N ? TL._p : (TL._p = new Int32Array(N)), st = TL._s && TL._s.length >= N ? TL._s : (TL._s = new Uint8Array(N));
+    gS.fill(1e9, 0, N); st.fill(0, 0, N); gS[S] = 0; pv[S] = -1;
+    const H = [], hf = k => { const i = k % nx, j = (k / nx) | 0, dx = Math.abs(i - e[0]), dz = Math.abs(j - e[1]); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
+    const push = (f, k) => { H.push([f, k]); let i = H.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (H[p][0] <= H[i][0]) break; [H[p], H[i]] = [H[i], H[p]]; i = p; } };
+    const pop = () => { const top = H[0], last = H.pop(); if (H.length) { H[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < H.length && H[l][0] < H[m][0]) m = l; if (r < H.length && H[r][0] < H[m][0]) m = r; if (m === i) break; [H[m], H[i]] = [H[i], H[m]]; i = m; } } return top; };
+    push(hf(S), S); let found = false, it = 0;
+    while (H.length && it++ < 60000) { const [, k] = pop(); if (st[k]) continue; st[k] = 1; if (k === E) { found = true; break; } const i = k % nx, j = (k / nx) | 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { if (!di && !dj) continue; const ii = i + di, jj = j + dj; if (!free(G, ii, jj)) continue; if (di && dj && (!free(G, i + di, j) || !free(G, i, j + dj))) continue;
+        const q = jj * nx + ii; if (st[q]) continue; const g = gS[k] + (di && dj ? 1.414 : 1) + Math.abs(G.H[q] - G.H[k]) * 2; if (g < gS[q]) { gS[q] = g; pv[q] = k; push(g + hf(q), q); } } }
+    if (!found) return null;
+    const raw = []; for (let k = E; k !== -1; k = pv[k]) raw.unshift([cx(G, k % nx), cz(G, (k / nx) | 0)]);
+    const out = []; let a = [ax, az]; let i = 0; while (i < raw.length - 1) { let j = raw.length - 1; while (j > i + 1 && !los(G, a[0], a[1], raw[j][0], raw[j][1])) j--; out.push(raw[j]); a = raw[j]; i = j; }
+    if (!out.length) out.push(raw[raw.length - 1]); return out;
+  }
+  TL.path = path;
+
+  // ---------------------------------------------------------------- Seravel's vineyard ----------------------------------------------------------------
+  // a patch of open, gentle ground near the forum, clear of roads, buildings and trees: rows of vines on stakes and wires
+  function vineyard(T) {
+    const [fx, fz] = T.sq, W = 15, D = 11, clearAt = (x, z) => { if (Math.hypot(x - fx, z - fz) < 22) return false; for (const c of CITY_COLL) { if (c.box) { if (x > c.box[0] - 1.5 && x < c.box[1] + 1.5 && z > c.box[2] - 1.5 && z < c.box[3] + 1.5) return false; } else if (Math.hypot(x - c.x, z - c.z) < c.r + 1.5) return false; } if (typeof roadNear === 'function' && roadNear(x, z)[0] < 4.5) return false; return true; };
+    let best = null;
+    for (let r = 26; r <= 70 && !best; r += 4) for (let a = 0; a < TAU && !best; a += 0.26) { const x = fx + Math.cos(a) * r, z = fz + Math.sin(a) * r; let ok = true, hmin = 1e9, hmax = -1e9;
+      for (let u = -W / 2; u <= W / 2 && ok; u += 1.5) for (let v = -D / 2; v <= D / 2 && ok; v += 1.5) { if (!clearAt(x + u, z + v)) ok = false; const h = gy(x + u, z + v); hmin = Math.min(hmin, h); hmax = Math.max(hmax, h); }
+      if (ok && hmax - hmin < 1.6) best = [x, z]; }
+    if (!best) return null;
+    const [vx, vz] = best, g = new THREE.Group(); CITY.add(g);
+    const STK = toon(0x5a4630, G_CLOTH), LEAF = [toon(0x4e6a2c, G_CLOTH), toon(0x5e7a34, G_CLOTH), toon(0x6a7e3a, G_CLOTH)], GRAPE = toon(0x4a2848, G_CLOTH), WIRE = toon(0x3a3a3a, G_CLOTH);
+    const stake = new THREE.CylinderGeometry(0.04, 0.05, 1.5, 6), lf = new THREE.IcosahedronGeometry(0.34, 0), gr = new THREE.SphereGeometry(0.09, 6, 5), rows = [];
+    for (let r = 0; r < 5; r++) { const z = vz - D / 2 + 1 + r * 2.25; rows.push(z);
+      for (let x = vx - W / 2 + 0.5; x <= vx + W / 2 - 0.5; x += 1.4) { const y = gy(x, z); mesh(stake, STK, g, [x, y + 0.7, z]);
+        for (let k = 0; k < 3; k++) { const l = mesh(lf, LEAF[(k + r + Math.round(x)) % 3], g, [x + (k - 1) * 0.42 + Math.sin(x * 7 + k) * 0.08, y + 0.85 + (k % 2) * 0.22, z + Math.cos(x * 5 + k) * 0.12], [1, 0.8, 0.75]); l.rotation.y = x + k; l.userData.vleaf = 1; }
+        if ((Math.round(x * 3) + r) % 2 === 0) { const c = grp(g, [x + 0.3, y + 0.62, z + 0.22]); c.userData.vgrape = 1; for (let k = 0; k < 6; k++) mesh(gr, GRAPE, c, [(k % 2) * 0.09 - 0.045, -Math.floor(k / 2) * 0.08, (k % 3) * 0.03]); } }
+      const y0 = gy(vx, z), w = mesh(new THREE.CylinderGeometry(0.008, 0.008, W - 1, 4), WIRE, g, [vx, y0 + 1.15, z], null, [0, 0, PI / 2]); w.userData.noOutline = true;
+      CITY_COLL.push({ box: [vx - W / 2 + 0.3, vx + W / 2 - 0.3, z - 0.25, z + 0.25], h: 1.4 }); }
+    try { addOutlines(g); } catch (_) {}
+    const spot = i => { const k = i % 4, z = (rows[k] + rows[k + 1]) / 2, x = vx - W / 2 + 2.5 + ((i * 3.7) % (W - 5)); return [x, z + (k % 2 ? 0.5 : -0.5), k % 2 ? PI : 0]; };
+    return { g, GRAPE, LEAF, x: vx, z: vz, rows, spot: i => i === 4 ? [vx + W / 2 + 1.2, vz, -PI / 2] : spot(i) };
+  }
+
+  // ---------------------------------------------------------------- people ----------------------------------------------------------------
+  const pickS = (a, s) => a[s % a.length];
+  // who lives where is settled at load (names and keys are needed by the small jobs and by saves); bodies are made when the town wakes
+  function specs(T) {
+    const cfg = CFG[T.race]; T.homes = LND.districts.filter(s => s.race === T.race && s.kind === 'home' && s.out); T.shops = LND.districts.filter(s => s.race === T.race && s.kind !== 'home' && s.out);
+    T.inn = LND.districts.find(s => s.race === T.race && s.kind === 'inn');
+    T.S = T.jobs(T).map((jb, i) => { const seed = 9600 + hsh(T.id) % 300 * 10 + i, r = mulberry32(seed), fem = jb.fem != null ? jb.fem : r() < 0.45;
+      const first = fem ? pickS(cfg.fn, seed + i * 3) : pickS(cfg.mn, seed + i * 5), sur = pickS(cfg.sn, seed * 7 + i);
+      return { i, seed, fem, old: r() < 0.18, off: (r() - 0.5) * 0.9, first, name: first + ' ' + sur, key: 'tl_' + T.id + i, role: jb.role, home: T.homes.length ? T.homes[i % T.homes.length] : null }; });
+  }
+  function makePeople(T) {
+    const cfg = CFG[T.race], tal = cfg.talk || [];
+    T.jobs(T).forEach((jb, i) => {
+      const sp = T.S[i]; if (!sp) return; const home = sp.home, hx = home ? home.out.x : T.c[0], hz = home ? home.out.z : T.c[1];
+      if (!(jb.at && jb.at[0] != null) && !(jb.haul && jb.haul[0] && jb.haul[1])) jb.at = [hx, hz, 0];
+      const n = LND.folk(T.race, sp.seed, hx, hz, 0, { key: sp.key, name: sp.name, role: jb.role, place: 'in ' + T.name,
+        greet: n2 => greetFor(n2), lines: [lineFor(T, jb, i), pickS(tal, i), pickS(tal, i + 3)].filter(Boolean), rumors: tal.slice(0, 6) }, { fem: sp.fem, old: sp.old });
+      const r = mulberry32(sp.seed + 1), first = sp.first;
+      n.tl = { T, jb, i, off: sp.off, first, home, cur: null, state: 'at', path: null, pi: 0, hend: 0, sayT: 8 + r() * 20, wait: 0, ground: null };
+      n.tlm = { n, first };
+      n.speed = 1.25 + r() * 0.3; n.homeYaw = 0; n.kind = 'tl';
+      TL.P.push(n); T.P.push(n);
+    });
+  }
+  function greetFor(n) {
+    const S = n.tl, T = S.T, g = S.cur || '';
+    if (/^work/.test(g)) return pickS([`Busy, busy. What is it?`, `I can talk and work. Mostly.`, `Mind the ${S.jb.load || 'mess'}.`, `Morning's for work. What do you need?`], S.i + TL.d);
+    if (/^lunch/.test(g)) return pickS(['Bread, cheese, and a sit-down. Join me or let me eat.', 'Noon. My one quiet hour. Well. Half hour now.'], S.i);
+    if (/^fest/.test(g)) return festLine(T, S.i);
+    return pickS(['Evening.', `Welcome to ${T.name}.`, 'You are not from here. That is fine. Hardly anyone is, these days.', 'Looking for someone?'], S.i + TL.d);
+  }
+  function lineFor(T, jb, i) {
+    const R = { Fishwife: 'Up at four, gutting by five, selling by six. The sea keeps worse hours than I do.', Netmaker: 'A good net lasts a season. A bad one lasts till the first big fish.', Porter: 'Everything that comes off a ship goes on my back first.',
+      Woodsplitter: 'The winter here is nine months long. The other three we spend getting ready for it.', 'Hide-scraper': 'Nothing on an elk is wasted. Not the hide, not the sinew, not the bad temper.',
+      'Water-carrier': 'Forty trips a day from the canal. When the river comes back, I shall sit down for a year.', 'Vine-dresser': 'The vines were here before the town and they will be here after. You learn to work for something older than you.',
+      'Olive presser': 'Three pressings. The first for the gods, the second for the table, the third for lamps and lies.', 'Column-carver': 'They built this place to last for ever. It nearly did.' };
+    return R[jb.role] || `I am a ${jb.role.toLowerCase()} in ${T.name}. It is honest work. Mostly.`;
+  }
+
+  // ---------------------------------------------------------------- the day ----------------------------------------------------------------
+  // what someone should be doing now: { id, x, z, yaw, anim, hand, load, hidden, chat }
+  function plan(n) {
+    const S = n.tl, T = S.T, jb = S.jb, h = (hour() - S.off + 24) % 24, d = TL.d, won = !!F()[T.flag];
+    const homeP = () => { const H = S.home; return H ? { id: 'home', x: H.out.x, z: H.out.z, yaw: yawTo(H.out.x, H.out.z, H.x, H.z), hidden: true } : { id: 'home', x: T.c[0], z: T.c[1], yaw: 0, hidden: true }; };
+    if (T.raid) return homeP();   // raiders coming: everyone indoors
+    const festEnd = won ? 23 : 21.3;
+    if (h < 6 || h >= festEnd) return homeP();
+    if (h < 7.7) return errand(n, 'morn' + d, 0);
+    if (h < 8) return errand(n, 'morn2', 1);
+    if ((h >= 8 && h < 12) || (h >= 13 && h < 17.4)) {
+      const sx = window.SEASON ? SEASON.idx() : 1;
+      if (T.id === 'north' && sx === 3 && h >= 16 && T.inn) { const p = door(T.race, 'inn', 0, 2.2 + (S.i % 3) * 0.6); if (p) return { id: 'winterIn', x: p[0] + ((S.i % 4) - 1.5) * 0.9, z: p[1] + ((S.i % 3) - 1) * 0.7, yaw: p[2] + PI, chat: true }; }
+      if (T.vine && sx === 2 && (S.i === 5 || S.i === 9 || S.i === 8)) { const P = T.vine.spot(S.i + 1); return { id: 'harvest', x: P[0], z: P[1], yaw: P[2], anim: 'pick', hand: [['herbs', 1]] }; }
+      if (T.id === 'sand' && won && sx === 0 && T.fields && jb.haul) { const P = T.fields.spot(S.i); return { id: 'field', x: P[0], z: P[1], yaw: P[2], anim: 'pick', hand: [['herbs', 1]] }; }
+      if (jb.haul && T.id === 'sand' && won) { const P = jb.haul[0]; return { id: 'workW', x: P[0], z: P[1], yaw: P[2], anim: 'scrub', ground: 'tub' }; }   // the canal runs again: wash in it
+      if (jb.haul) { const e = S.hend, P = jb.haul[e]; return { id: 'workH' + e, x: P[0], z: P[1], yaw: P[2], anim: 'load', load: jb.load, haul: true, holding: e === 1 }; }
+      return { id: 'work', x: jb.at[0], z: jb.at[1], yaw: jb.at[2], anim: jb.anim, hand: jb.hand, ground: jb.ground };
+    }
+    if (h < 13) return chatSpot(n, 'lunch', 2.6 + (S.i % 3));
+    // evening: an errand, a talk in the square, then (in a town at peace) the gathering at the fire
+    if (won && h >= 19) return chatSpot(n, 'fest', T.festR || 5.2);
+    const slot = Math.floor((h - 17.4) / 0.9);
+    if ((slot + S.i) % 3 === 0) return errand(n, 'eve' + slot, slot + d);
+    if ((slot + S.i) % 3 === 1 && T.inn) { const p = door(T.race, 'inn', 0, 2.2 + (S.i % 3) * 0.6); if (p) return { id: 'inn' + slot, x: p[0] + ((S.i % 4) - 1.5) * 0.9, z: p[1] + ((S.i % 3) - 1) * 0.7, yaw: p[2] + PI, chat: true }; }
+    return chatSpot(n, 'sq' + slot, 4.4 + (S.i % 2) * 1.6);
+  }
+  function errand(n, id, k) {
+    const S = n.tl, T = S.T, L = T.shops[(S.i * 3 + k) % Math.max(1, T.shops.length)]; if (!L) return chatSpot(n, id, 5);
+    const ux = L.out.x - L.x, uz = L.out.z - L.z, l = Math.hypot(ux, uz) || 1, sd = ((S.i % 3) - 1) * 0.8;
+    return { id: 'err' + id, x: L.out.x + ux / l * 1.6 - uz / l * sd, z: L.out.z + uz / l * 1.6 + ux / l * sd, yaw: yawTo(L.out.x, L.out.z, L.x, L.z), anim: 'basket', hand: [['herbs', 1]] };
+  }
+  function chatSpot(n, id, R) {
+    const S = n.tl, T = S.T, c = T.fest && /^fest/.test(id) ? T.fest : T.sq, N = Math.max(13, T.S.length + 1), k = (S.i * 5 + TL.d * 3 + (id.length % 3)) % N, a = k / N * TAU + (T.id.length * 0.7);
+    return { id: id, x: c[0] + Math.cos(a) * R, z: c[1] + Math.sin(a) * R, yaw: yawTo(c[0] + Math.cos(a) * R, c[1] + Math.sin(a) * R, c[0], c[1]), chat: true, fest: /^fest/.test(id) };
+  }
+  function festLine(T, i) {
+    const L = { tide: ['No black sails on the sound tonight. Have a drink, have three.', 'Oranges on the quay this morning! Real ones!'], north: ['The jarl\'s oath is let go. Sit by the fire, stranger. It has room.', 'They sang the old songs tonight for the first time since I was a girl.'],
+      sand: ['Listen. You can hear it from the square. Water!', 'My grandmother told me the canal sang at night. She was right.'], emp: ['The hearth is lit. Three hundred years cold, and now look at it.', 'Wine for everyone. The emperor is paying. He is dead, so he will not mind.'] };
+    return pickS(L[T.id] || ['A fine night.'], i + TL.d);
+  }
+
+  // ---------------------------------------------------------------- moving them ----------------------------------------------------------------
+  let solves = 0;
+  function propsFor(n, g) {
+    try { J.hideProps(n); } catch (_) {}
+    if (g.hand) for (const [k, s] of g.hand) { try { J.handProp(n, k, s).visible = true; } catch (_) {} }
+    if (g.load && g.holding) { try { J.chestProp(n, g.load).visible = true; } catch (_) {} }
+  }
+  function groundProp(n, g) {
+    const S = n.tl; if (!g.ground || S.ground) return;
+    const G = new THREE.Group(); try { J.PROP[g.ground](G); } catch (_) { return; }
+    const f = g.ground === 'wheel' ? 0.42 : 0.62, x = g.x + Math.sin(g.yaw) * f, z = g.z + Math.cos(g.yaw) * f; G.position.set(x, gy(x, z), z); G.rotation.y = g.yaw + (g.ground === 'wheel' ? PI / 2 : 0); CITY.add(G); try { addOutlines(G); } catch (_) {}
+    S.ground = G; if (g.ground === 'wheel') S.wheel = G;
+  }
+  function step(n, dt, t) {
+    const S = n.tl, T = S.T, P = n.g.position, camD = Math.hypot(camera.position.x - P.x, camera.position.z - P.z);
+    if (!T.on || AREA.name !== 'city') { n.g.visible = false; return; }
+    const g = plan(n);
+    if (g.id !== S.cur) { const was = S.goal; if (was && was.hidden && S.home) { P.x = S.home.out.x; P.z = S.home.out.z; }
+      S.cur = g.id; S.goal = g; S.path = null; S.state = 'go'; S.wait = (S.i % 4) * 0.7; n.jobAnim = null; propsFor(n, { hand: null, load: g.load, holding: g.holding }); }
+    if (S.state === 'go') n.jobAnim = g.holding ? 'carry' : null;
+    if (S.state === 'go') {
+      if (camD > 95 || S.fail > 2) { P.x = g.x; P.z = g.z; S.state = 'at'; S.fail = 0; } else if (T.raid && n.speed < 2.6) n.speed *= 2.1;
+      else if (S.wait > 0) { S.wait -= dt; }
+      else {
+        if (!S.path) { if (solves > 1) { n.g.visible = camD < 90; if (n.g.visible) animPerson(n, dt, t); return; } solves++; S.path = path(T, P.x, P.z, g.x, g.z); S.pi = 0; if (!S.path) { S.fail = (S.fail || 0) + 1; S.path = null; S.wait = 1.5; } }
+        if (S.path) { const q = S.path[S.pi], dx = q[0] - P.x, dz = q[1] - P.z, d = Math.hypot(dx, dz), dP = Math.hypot(PL.pos.x - P.x, PL.pos.z - P.z);
+          if (d < 0.25) { S.pi++; if (S.pi >= S.path.length) { S.state = 'at'; } }
+          else if (dP < 0.9 && ((PL.pos.x - P.x) * dx + (PL.pos.z - P.z) * dz) > 0 && (S.blk = (S.blk || 0) + dt) < 1.6) { n.mb = lerp(n.mb, 0, damp(7, dt)); n.lookAt = PL.pos; if (S.blk > 1.2 && !S.exc && camD < 12) { S.exc = 1; try { MINDS.say(n.tlm, pickS(['Excuse me.', 'Pardon, friend.', 'By your leave.', 'Mind yourself.'], S.i)); } catch (_) {} } }
+          else { if (dP > 1.4) { S.blk = 0; S.exc = 0; } n.mb = lerp(n.mb, 1, damp(5, dt)); const sp = n.speed * n.mb, k = Math.min(1, sp * dt / d); P.x += dx * k; P.z += dz * k; let dy = Math.atan2(dx, dz) - n.g.rotation.y; dy = wrapA(dy); n.g.rotation.y += dy * damp(7, dt); n.phase += sp * dt * PI * 2 / 1.05; n.lookAt = dP < 2.5 ? PL.pos : null; } }
+      }
+      if (S.state === 'at') { S.arr = 0; groundProp(n, g); propsFor(n, g.haul ? { load: g.load, holding: false } : g); n.jobAnim = null; }
+    } else {
+      n.mb = lerp(n.mb, 0, damp(6, dt)); let dy = wrapA(g.yaw - n.g.rotation.y); n.g.rotation.y += dy * damp(4, dt);
+      const px = g.hidden && S.home ? S.home.x : g.x, pz = g.hidden && S.home ? S.home.z : g.z, dx = px - P.x, dz = pz - P.z; if (g.hidden) { P.x = px; P.z = pz; } else if (Math.abs(dx) + Math.abs(dz) > 0.02) { P.x += dx * damp(3, dt); P.z += dz * damp(3, dt); }
+      S.arr += dt; if (g.haul && S.arr > 4.5 + (S.i % 3)) { S.hend ^= 1; } n.jobAnim = n.talking ? null : (S.arr > 0.6 ? (g.anim || null) : null);
+      if (S.wheel && g.anim === 'crank') { const w = S.wheel; w.traverse(o => { if (o.userData.spin) o.rotation.x += dt * 4; if (o.userData.crank) o.rotation.x += dt * 4; }); }
+      if (g.chat && !n.talking) { const o = nearestTalker(n); n.lookAt = o ? o.g.position : null; }
+      // overheard: now and then someone says something to the street
+      S.sayT -= dt; if (S.sayT < 0 && camD < 14 && !n.talking && !TL.quiet) { S.sayT = 25 + Math.random() * 40; const L = g.fest ? [festLine(T, S.i + Math.floor(t))] : /^work/.test(S.cur) ? (S.jb.say || []) : g.chat ? chatter(T, S) : []; if (L.length && window.MINDS && MINDS.say) try { MINDS.say(n.tlm, pickS(L, Math.floor(t * 7))); } catch (_) {} }
+    }
+    P.y = hAt(T, P.x, P.z);
+    const hide = S.state === 'at' && g.hidden;
+    n.g.visible = !hide && camD < 90; n.talkR = hide ? 0.001 : undefined;
+    if (n.talking) { faceToward(n, PL.pos, dt, 5); n.mb = lerp(n.mb, 0, damp(8, dt)); n.jobAnim = null; }
+    if (n.g.visible) animPerson(n, dt, t);
+  }
+  function nearestTalker(n) { let b = null, bd = 3.2; for (const o of n.tl.T.P) { if (o === n || !o.g.visible) continue; const d = o.g.position.distanceTo(n.g.position); if (d < bd) { bd = d; b = o; } } return b; }
+  function chatter(T, S) {
+    const C = { tide: ['Ships in from the south, they say.', 'My Davit swears he saw the Gull flag off the point again.', 'Price of salt is up. Price of everything is up.'], north: ['Snow tonight. Snow every night.', 'Did you hear the wolves? Closer than last year.', 'The barrow door is open again. Nobody went to shut it.'],
+      sand: ['Another day without the river.', 'The Dustveils took a cart on the south road.', 'They say the tomb breathes at night.'], emp: ['Relic-thieves on the arena road again.', 'Found a coin with the old emperor on it. He looks cross.', 'My vines are sweeter than hers. Don\'t tell her.'] };
+    if (T.news && T.news.d >= TL.d - 2) return T.news.L;   // the talk after a raid
+    const won = F()[T.flag]; return won ? [festLine(T, S.i), ...C[T.id].slice(0, 1)] : C[T.id];
+  }
+
+  // the townsfolk of the four towns take their own step; everyone else as before
+  const _up = updateNPC;
+  updateNPC = function (n, dt, t) { if (n.tl) { try { step(n, dt, t); } catch (e) { if (!TL.err) { TL.err = e; console.error('town_life', e); } } return; } return _up(n, dt, t); };
+
+  // ---------------------------------------------------------------- waking a town ----------------------------------------------------------------
+  function wake(T) {
+    if (T.on) return; T.on = true; T.P = [];
+    if (T.vineyard) T.vine = vineyard(T);
+    if (T.id === 'emp' && window.EMPIREX && EMPIREX.hearth) T.fest = [EMPIREX.hearth[0], EMPIREX.hearth[1]];
+    const lots = LND.districts.filter(s => s.race === T.race); let x0 = T.c[0] - 30, x1 = T.c[0] + 30, z0 = T.c[1] - 30, z1 = T.c[1] + 30;
+    for (const L of lots) { x0 = Math.min(x0, L.x - 10); x1 = Math.max(x1, L.x + 10); z0 = Math.min(z0, L.z - 10); z1 = Math.max(z1, L.z + 10); }
+    const js = T.jobs(T); for (const j of js) for (const p of [j.at, ...(j.haul || [])]) if (p && p[0] != null) { x0 = Math.min(x0, p[0] - 6); x1 = Math.max(x1, p[0] + 6); z0 = Math.min(z0, p[1] - 6); z1 = Math.max(z1, p[1] + 6); }
+    if (T.vine) { x0 = Math.min(x0, T.vine.x - 14); x1 = Math.max(x1, T.vine.x + 14); z0 = Math.min(z0, T.vine.z - 12); z1 = Math.max(z1, T.vine.z + 12); }
+    T.bb = [x0, x1, z0, z1]; buildGrid(T);
+    const n0 = NPCS.length; makePeople(T); const mine = NPCS.splice(n0); setTimeout(() => NPCS.push(...mine), 0);
+    for (const n of T.P) { const g = plan(n), H = g.hidden && n.tl.home; n.g.position.set(H ? H.x : g.x, hAt(T, g.x, g.z), H ? H.z : g.z); n.g.rotation.y = g.yaw || 0; n.tl.cur = g.id; n.tl.goal = g; n.tl.state = 'at'; n.tl.arr = 0; groundProp(n, g); propsFor(n, g.haul ? {} : g); }
+  }
+  TL.now = id => { const T = TL.T.find(q => q.id === id); if (T && T.ready()) wake(T); return T; };
+  for (const T of TOWNS) { T.P = []; TL.T.push(T); specs(T); }
+  let acc = 0;
+  LND.ticks.push((dt) => {
+    solves = 0;
+    const h = hour(); if (TL.lastH != null && h < TL.lastH - 12) { TL.d++; dayTurn(); } TL.lastH = h;
+    acc += dt; if (acc < 1) return; acc = 0; if (AREA.name !== 'city') return;
+    for (const T of TL.T) if (!T.on && T.ready() && Math.hypot(camera.position.x - T.c[0], camera.position.z - T.c[1]) < 230) wake(T);
+  });
+
+  // ---------------------------------------------------------------- small jobs that rotate ----------------------------------------------------------------
+  // every town has a handful; each day two of its folk have something they need doing. Done jobs come round again after a few days.
+  Object.assign(XITEMS, { tl_parcel: { name: 'Sealed Parcel', icon: 'tl_parcel', wt: 0.6, val: 0, desc: 'Wrapped in oilcloth, tied with twine, sealed with somebody\'s thumb. Not yours to open.' } });
+  try { ICONC.tl_parcel = '<rect x="12" y="18" width="40" height="32" rx="3" fill="#b8925a" stroke="#5a3a1a" stroke-width="2"/><path d="M12 32 H52 M32 18 V50" stroke="#6a2a1a" stroke-width="3"/><circle cx="32" cy="32" r="5" fill="#a02a20" stroke="#5a1a10" stroke-width="1.5"/>'; } catch (_) {}
+  const PEST = { tide: ['seacrab', 'shore crabs', 'They come up the beach at night and into the nets. Kill five and I will sleep again.'], north: ['frostwolf', 'frost wolves', 'They have been at the goats. Five of them, and the rest will learn.'],
+    sand: ['sandjackal', 'sand jackals', 'They dig under the walls and take the chickens. Five, and they will move on.'], emp: ['ruinwolf', 'ruin wolves', 'They den in the old aqueduct and come down for the goats. Five pelts\' worth of peace, please.'] };
+  const kills = k => (window.ZN && ZN.kills && ZN.kills[k]) || 0;
+  const SJ = [];
+  function smallJobs(T) {
+    if (T.sj) return; T.sj = true; const P = T.S, other = TL.T.filter(o => o !== T);
+    const mk = (i, d) => { const n = P[i % P.length]; if (!n) return; d.giver = n.key; d.where = `${n.name}, ${n.role.toLowerCase()} in ${T.name}`; d.small = true; d.town = T.id; d.k = SJ.length; d.locked = () => !offered(d); SJ.push(defQuest(d)); };
+    // 1. a parcel to someone in another of the four towns (they pay on delivery)
+    other.forEach((O, k) => mk(2 + k * 3, { id: `tl_${T.id}_post${k}`, title: `A Parcel for ${O.name}`, ask: 'You look like you are carrying something important.', offer: `I am, and I cannot leave my work to take it. A parcel for my cousin, ${O.S[1].name}, ${O.S[1].role.toLowerCase()} in ${O.name}. Ask anyone there. The Four Winds wagon goes to ${O.name}, if your feet are tired, and my cousin will pay you for the trouble.`,
+      accept: q => { addItem('tl_parcel', 1); q.to = O.S[1].key; }, acceptLine: 'Do not drop it. Do not open it. Do not sit on it.', remind: `My cousin, in ${O.name}. They are expecting it.`,
+      obj: () => `Carry the parcel to ${O.S[1].name} in ${O.name}`, ready: () => false, doneLine: '',
+      target: { key: O.S[1].key, can: () => hasItem('tl_parcel'), ask: 'I have a parcel for you, from your cousin.', line: `From ${T.name}? At last! Here, for the road. And tell them the goat is fine.`,
+        go: q => { takeItem('tl_parcel', 1); q.st = 2; q.dday = TL.d; GAME.done++; gainGold(35 + Math.floor(Math.random() * 20)); try { PROGX.gainXP(120); } catch (_) {} toast('Job complete: ' + q.title); } }, finish: () => {} }));
+    // 2. pests near town
+    const [kind, plural, why] = PEST[T.id];
+    mk(4, { id: `tl_${T.id}_pest`, title: `Trouble at the Edge of ${T.name}`, ask: 'Anything troubling you?', offer: `The ${plural}. ${why}`, accept: q => { q.base = kills(kind); }, acceptLine: 'I will keep the kettle on. Come back when it is done.', remind: `Five ${plural}. They are never far from town.`,
+      obj: q => `Kill ${plural} near ${T.name} (${Math.min(5, kills(kind) - q.base)}/5)`, ready: q => kills(kind) - q.base >= 5, doneLine: 'Five! Then the goats sleep, and so do I. Here. It is not much, but it is honest.', finish: q => { q.dday = TL.d; gainGold(45); try { PROGX.gainXP(160); } catch (_) {} } });
+    // 3. a hand at work: bring something the town needs
+    const NEED = { tide: ['l_smokedfish', 3, 'smoked fish', 'The boats are late and the inn is out of fish. Bring me three smoked fish and I will pay over the odds.'], north: ['pelt', 2, 'pelts', 'Two good pelts, and my children sleep warm this winter. I will pay what the furrier asks, and a bit.'],
+      sand: ['dz_chitin', 2, 'scorpion plates', 'Two scorpion plates. They make the best roof-tiles in the Reach: light, and nothing gets through.'], emp: ['fe_coin', 3, 'old imperial coins', 'Old coins, with the emperor\'s face. Collectors in Krag Tuul pay well, and I have a daughter to marry off.'] };
+    const [it, cnt, nm, ask] = NEED[T.id];
+    mk(10, { id: `tl_${T.id}_need`, title: `${cnt} ${nm[0].toUpperCase() + nm.slice(1)}`, ask: 'Need a hand with anything?', offer: ask, acceptLine: 'You are a good sort. Not many are.', remind: `${cnt} ${nm}. That is all.`,
+      obj: () => `Bring ${cnt} ${nm} to ${P[10 % P.length].name}`, ready: () => hasItem(it, cnt), doneLine: 'Bless you. Here: fair pay, and a bit over for the walk.', finish: q => { takeItem(it, cnt); q.dday = TL.d; gainGold(30 + cnt * 8); try { PROGX.gainXP(100); } catch (_) {} } });
+  }
+  // which small jobs are on offer today: two per town, turning with the days
+  function offered(q) { const L = SJ.filter(s => s.town === q.town); const a = TL.d % L.length, b = (TL.d + 2) % L.length; return q === L[a] || q === L[b]; }
+  function dayTurn() { for (const q of SJ) if (q.st === 2 && TL.d - (q.dday || 0) >= 3) { q.st = 0; q.base = 0; } }
+  for (const T of TL.T) smallJobs(T);
+
+  // ---------------------------------------------------------------- the Four Winds Company ----------------------------------------------------------------
+  // a merchant wagon and a carrier's coach on one long round of the four towns: each land's goods sold where they are dear
+  Object.assign(XITEMS, {
+    tl_wine: { name: 'Seravel Red', icon: 'mug', wt: 0.6, use: 'drink', val: 9, desc: 'Off the old terraces, in a clay flask stamped with an eagle. Dear in the cold north.' },
+    tl_dates: { name: 'Zahramar Dates', icon: 'berry', wt: 0.2, use: 'eat', val: 5, desc: 'Sticky, dark, and sweet as honey. Restores 18 health.' },
+    tl_amber: { name: 'Skarnholt Amber', icon: 'dz_glass', wt: 0.1, val: 24, desc: 'Old sap gone to stone, with a fly in it that has not moved for ten thousand years.' },
+    tl_saltfish: { name: 'Tidewick Salt Fish', icon: 'jerky', wt: 0.3, use: 'eat', val: 4, desc: 'Cod, split and salted hard. Keeps for a year in the desert. Restores 20 health.' },
+  });
+  const GOOD = { emp: ['tl_wine', 8], sand: ['tl_dates', 4], north: ['tl_amber', 20], tide: ['tl_saltfish', 3] };
+  const STOPS2 = {
+    tl_emp: { name: 'Seravel, the Long Street', short: 'Seravel', road: [1206, 20] },
+    tl_sand: { name: 'Zahramar, the Gate', short: 'Zahramar', road: [296, -1262] },
+    tl_tide: { name: 'Tidewick, the Landward Gate', short: 'Tidewick', road: [-1080, 129] },
+    tl_north: { name: 'Skarnholt, the South Gate', short: 'Skarnholt', road: [-56, 942] },
+  };
+  const ROUND = ['tl_emp', 'tl_sand', 'tl_tide', 'tl_north'];
+  const fwTrader = {
+    name: 'Oriel Fourwinds', role: 'Merchant of the Four Winds Company', look: { fem: true, old: false, hairStyle: 'braid', hat: 'hood', top: 0x6a3a5a, legs: 0x3a2a20, skirt: 'tunic', apron: null },
+    stock: [['tl_wine', 12, 6], ['tl_dates', 6, 8], ['tl_amber', 30, 3], ['tl_saltfish', 5, 8], ['potion', 13, 3]],
+    buys: { tl_wine: 10, tl_dates: 5, tl_amber: 26, tl_saltfish: 5, pelt: 10, dz_chitin: 9, fe_coin: 6, l_smokedfish: 6 },
+    greet: ['The Four Winds Company! Wine from the west, dates from the south, amber from the north and fish from the sea. And me, from everywhere.', 'Buying, selling or riding? I do all three.', 'Mind the mule. The mule minds nobody.'],
+    shopLine: 'Whatever this town makes is cheap on my wagon; whatever the others make is dear. That is the whole trade.',
+    lines: ['My mother drove this round before me, when there were pirates on the coast and a dead king under the sand. Some of that is still true.', 'Four towns, four peoples, four kinds of weather. I like the round. You never stay long enough to be disappointed.', 'Buy where it is made, sell where it is missed. That is the Company\'s only rule.'],
+    rum: ['Skarnholt pays silver for wine. They have no grapes and long nights.', 'In Zahramar they salt their food with Tidewick fish. I have stopped asking why.'] };
+  const fwLine = (id, k, start) => ({ id, name: 'The Four Winds Company', stops: ROUND, pass: k === 'coach', trot: 4.4, dwell: [55, 80], start, onHalt: (c, stop) => haltAt(c, stop),
+    trader: k === 'trader' ? 'fourwinds' : undefined, who: 'carrier',
+    wagons: k === 'trader' ? [{ type: 'merchant', team: 2, paint: 2, sign: 'THE FOUR WINDS CO.', cloth: 0xe6d6b8 }, { type: 'freight', team: 1, paint: 4 }]
+      : [{ type: 'coach', team: 2, paint: 3, cloth: 0xe8dcc4 }, { type: 'freight', team: 2, paint: 2 }],
+    driver: k === 'trader' ? undefined : { name: 'Bastien Rook', look: { fem: false, old: true, hat: 'cap', hatC: 0x2a3440, beard: 'long', top: 0x3a4a5a, skirt: 'tunic' } } });
+  function haltAt(c, stop) {
+    const id = stop.slice(3), n = c.trader; if (!n || !n.stock) return;
+    for (const s of n.stock) { const home = Object.keys(GOOD).find(k => GOOD[k][0] === s.id); if (!home) continue; const here = home === id, sk = TL.seasonK ? TL.seasonK(home) : 1; s.price = Math.max(2, Math.round(GOOD[home][1] * (here ? 0.8 : 1.6) * sk)); if (sk < 1) s.max = Math.max(s.max || 0, 12); if (here) s.qty = s.max; }
+    n.buys = Object.assign({}, fwTrader.buys); for (const k in GOOD) { const [it, v] = GOOD[k]; n.buys[it] = Math.round(v * (k === id ? 0.5 : 1.4)); }
+  }
+  setTimeout(() => {   // after the roads of every land are on the map
+    try { if (!window.CARAVAN || !CARAVAN.extend) return; const made = CARAVAN.extend(STOPS2, [fwLine('fourwinds', 'trader', 0), fwLine('fourwindsC', 'coach', 2)], { fourwinds: fwTrader }); TL.cars = made;
+      for (const c of made) if (c.trader) haltAt(c, c.at ? c.at.stop : 'tl_emp'); } catch (e) { console.error('town_life caravans', e); }
+  }, 0);
+
+  // ---------------------------------------------------------------- when a town's trouble is ended ----------------------------------------------------------------
+  // the fires and the festival lights: strings of lanterns over the square, and everyone out late round the fire
+  function bunting(T) {
+    if (T.bunt) return; T.bunt = true; const [x, z] = T.fest || T.sq, g = new THREE.Group(); CITY.add(g); const pole = new THREE.CylinderGeometry(0.06, 0.08, 4.2, 7), PM = toon(0x4a3626, G_CLOTH), lamp = new THREE.SphereGeometry(0.13, 8, 6);
+    const LM = new THREE.MeshBasicMaterial({ color: 0xffc060, toneMapped: false }), FL = [0xc83a2a, 0xe0b040, 0x2a6aa8, 0x3a8a4a].map(c => toon(c, G_CLOTH, { side: THREE.DoubleSide }));
+    const R = (T.festR || 5.2) + 2.6, N = 6, pts = [];
+    for (let k = 0; k < N; k++) { const a = k / N * TAU + 0.3, px = x + Math.cos(a) * R, pz = z + Math.sin(a) * R, y = gy(px, pz); pts.push([px, y + 4.0, pz]); mesh(pole, PM, g, [px, y + 2.1, pz]); CITY_COLL.push({ x: px, z: pz, r: 0.12 }); }
+    for (let k = 0; k < N; k++) { const A = pts[k], B = pts[(k + 1) % N]; for (let s = 1; s < 10; s++) { const u = s / 10, sag = Math.sin(u * PI) * 0.7, p = [A[0] + (B[0] - A[0]) * u, A[1] + (B[1] - A[1]) * u - sag, A[2] + (B[2] - A[2]) * u];
+      if (s % 2) mesh(lamp, LM, g, p); else { const f = mesh(new THREE.PlaneGeometry(0.28, 0.36), FL[(s + k) % 4], g, [p[0], p[1] - 0.18, p[2]]); f.rotation.y = Math.atan2(B[0] - A[0], B[2] - A[2]) + PI / 2; } } }
+    try { addOutlines(g); } catch (_) {}
+    if (T.G) buildGrid(T);
+  }
+  LND.ticks.push(() => { for (const T of TL.T) if (T.on && !T.bunt && F()[T.flag]) bunting(T); });
+
+  // ---------------------------------------------------------------- saving the day count ----------------------------------------------------------------
+  setTimeout(() => { if (!window.MINDS || MINDS.__tl) return; const _s = MINDS.save, _l = MINDS.load; MINDS.__tl = true;
+    MINDS.save = function () { const o = _s.apply(this, arguments); try { if (o && typeof o === 'object') o.townlife = { d: TL.d }; } catch (_) {} return o; };
+    MINDS.load = function (S) { const r = _l.apply(this, arguments); try { if (S && S.townlife) TL.d = S.townlife.d || 0; } catch (_) {} return r; }; }, 0);
+} catch (e) { console.error('town_life', e); } })();
+
+// ================= STANDING: how Tidewick, Skarnholt, Zahramar and Seravel think of you =================
+// Each of the four new towns keeps its own opinion of you. Their small jobs, their great troubles, honest trade, clearing the beasts
+// off their doorsteps and standing with them when raiders come all raise it; crimes within their walls lower it.
+// Stranger -> Known -> Friend -> Honoured -> Hero. Known: folk greet you warmly. Friend: shops knock a little off and the inn has a room
+// for you on the house. Honoured: the town offers you a house of your own (a bed and your chest, the same one as at home). Hero: the
+// best prices in town, and the ferry and the coach take you for nothing. Distrusted (below zero): everything costs you more.
+// Handle: window.STANDING { p, tier(id), name(id), gain(id, v, why), townAt(x, z), townOfNpc(n), house }
+(function () { try {
+  if (!window.TOWNLIFE || !window.MINDS || typeof npcRoot !== 'function') return;
+  const TL = window.TOWNLIFE, F = () => LND.st.r, PI = Math.PI;
+  const TIERS = [[0, 'Stranger'], [10, 'Known'], [30, 'Friend'], [60, 'Honoured'], [100, 'Hero']];
+  const OFF = [0, 0.03, 0.07, 0.12, 0.18], HOUSE_COST = 250;
+  const ST = window.STANDING = { p: { tide: 0, north: 0, sand: 0, emp: 0 }, house: {}, inited: false, day: {}, TIERS };
+  const town = id => TL.T.find(T => T.id === id);
+  const tierOf = id => { const v = ST.p[id] || 0; if (v < 0) return -1; let k = 0; for (let i = 0; i < TIERS.length; i++) if (v >= TIERS[i][0]) k = i; return k; };
+  ST.tier = tierOf;
+  ST.name = id => { const k = tierOf(id), T = town(id); return k < 0 ? 'Distrusted' : k === 4 ? `Hero of ${T.name}` : TIERS[k][1]; };
+  const pick = (a, s) => a[Math.abs(s | 0) % a.length];
+
+  // ---------- which town is this ----------
+  function townAt(x, z, r = 260) { let b = null, bd = r; for (const T of TL.T) { const d = Math.hypot(x - T.c[0], z - T.c[1]); if (d < bd) { bd = d; b = T; } } return b; }
+  function lotOfArea() { const a = AREA && AREA.name; if (!a || !/^dst_/.test(a)) return null; return LND.districts.find(s => 'dst_' + s.id === a) || null; }
+  function townHere() { const L = lotOfArea(); if (L) return TL.T.find(T => T.race === L.race) || null; return AREA && AREA.name === 'city' ? townAt(PL.pos.x, PL.pos.z) : null; }
+  function townOfNpc(n) { if (!n) return null; if (n.tl) return n.tl.T; const L = lotOfArea(); if (L) return TL.T.find(T => T.race === L.race) || null; if (AREA && AREA.name === 'city' && n.g) return townAt(n.g.position.x, n.g.position.z, 240); return null; }
+  ST.townAt = townAt; ST.townOfNpc = townOfNpc; ST.here = townHere;
+
+  // ---------- rising and falling ----------
+  const PERK = ['', 'Folk here greet you like a neighbour.', 'Shops here knock a little off, and the inn has a room for you on the house.', `${'The town'} offers you a house of your own.`, 'The best prices in town, and the ferry and the coach carry you for nothing.'];
+  const chron = t => { try { const C = MINDS.C; (C.log || (C.log = [])).unshift({ d: C.day, txt: t, kind: 'town' }); if (C.log.length > 80) C.log.pop(); } catch (_) {} };
+  function card(a, b) { try { if (!AREA || AREA.name !== 'city') { toast(a + ' — ' + b); return; } titleEl.innerHTML = `<div class="at1">${a}</div><div class="at2">${b}</div>`; titleEl.classList.remove('show'); void titleEl.offsetWidth; titleEl.classList.add('show'); } catch (_) {} }
+  function gain(id, v, why, quiet) {
+    if (!id || !(id in ST.p) || !v) return; const T = town(id), k0 = tierOf(id);
+    ST.p[id] = Math.max(-60, Math.min(150, (ST.p[id] || 0) + v)); const k1 = tierOf(id);
+    if (quiet) return;
+    if (k1 > k0) { const nm = ST.name(id).toUpperCase(); card(k1 === 4 ? nm : `${nm} OF ${T.name.toUpperCase()}`, PERK[k1].replace('The town', T.name)); toast(`${T.name} counts you ${k1 === 4 ? 'its hero' : 'a ' + TIERS[k1][1].toLowerCase()} now.`); chron(`${T.name} came to count you ${k1 === 4 ? 'its hero' : 'a ' + TIERS[k1][1].toLowerCase()}.`); try { sfxNote(); } catch (_) {}
+      if (k1 >= 3 && !ST.house[id]) setTimeout(() => { const L = houseLot(T); if (L) toast(`The people of ${T.name} offer you ${L.name}. Its door is yours for ${HOUSE_COST} gold.`); }, 2600); }
+    else if (k1 < k0) { toast(k1 < 0 ? `${T.name} does not trust you any more. Prices there will be steeper.` : `${T.name} thinks less of you now (${ST.name(id)}).`); chron(`${T.name} thought less of you.`); }
+    else if (Math.abs(v) >= 3 && why) toast(`${v > 0 ? '▲' : '▼'} ${T.name}: ${why}`);
+  }
+  ST.gain = gain;
+
+  // ---------- what raises it ----------
+  const QT = { cs_: 'tide', nw_: 'north', dz_: 'sand', fe_: 'emp' };
+  const qTown = q => q.town || (q.id && QT[q.id.slice(0, 3)]) || null;
+  const keyTown = k => { const m = /^tl_(tide|north|sand|emp)\d/.exec(k || ''); return m ? m[1] : null; };
+  const FLAG = { tide: 'f_tide', north: 'f_north', sand: 'f_sand', emp: 'f_emp' };
+  const seenQ = {}, seenF = {}; let lastGold = null, lastKills = null, lastBounty = null, lastCrimes = null;
+  const dayCap = (id, k, v, cap) => { const d = MINDS.C.day, o = ST.day[id + k] || (ST.day[id + k] = { d, v: 0 }); if (o.d !== d) { o.d = d; o.v = 0; } const g = Math.max(0, Math.min(v, cap - o.v)); o.v += g; return g; };
+  let acc = {};
+  function poll() {
+    const first = !ST.inited;
+    // jobs and great troubles
+    for (const q of QUESTS) { const id = qTown(q); if (!id) continue; const was = seenQ[q.id]; seenQ[q.id] = q.st;
+      if (q.st !== 2 || was === 2 || (was === undefined && !first)) continue;
+      if (q.small) { gain(id, 4, `you did ${q.title.replace(/^A /, 'a ')}`, first); const to = keyTown(q.to); if (to && to !== id) gain(to, 2, 'a parcel came safe', first); }
+      else gain(id, 8, `you finished “${q.title}”`, first); }
+    for (const id in FLAG) { const on = !!F()[FLAG[id]]; if (on && !seenF[id]) gain(id, 25, 'its great trouble is over', first); seenF[id] = on; }
+    ST.inited = true;
+    // honest trade with someone of the town
+    const g = GAME.gold; if (lastGold != null && g !== lastGold && typeof DLG !== 'undefined' && DLG.open && DLG.n && (DLG.n.shop || DLG.n.buys || DLG.n.trader)) { const T = townOfNpc(DLG.n); if (T) { acc[T.id] = (acc[T.id] || 0) + Math.abs(g - lastGold) / 30; if (acc[T.id] >= 1) { const v = dayCap(T.id, 'trade', Math.floor(acc[T.id]), 6); acc[T.id] -= Math.floor(acc[T.id]); if (v) gain(T.id, v); } } }
+    lastGold = g;
+    // beasts and brigands killed near the town
+    let kz = 0; try { for (const k in ZN.kills) kz += ZN.kills[k] || 0; } catch (_) {}
+    if (lastKills != null && kz > lastKills && AREA.name === 'city') { const T = townAt(PL.pos.x, PL.pos.z, 420); if (T) { acc[T.id + 'k'] = (acc[T.id + 'k'] || 0) + (kz - lastKills) * 0.5; if (acc[T.id + 'k'] >= 1) { const v = dayCap(T.id, 'kill', Math.floor(acc[T.id + 'k']), 6); acc[T.id + 'k'] -= Math.floor(acc[T.id + 'k']); if (v) gain(T.id, v); } } }
+    lastKills = kz;
+    // crimes inside it
+    if (window.LAW) { const T = townHere();
+      if (lastBounty != null && LAW.bounty > lastBounty && T) gain(T.id, -Math.max(2, Math.round((LAW.bounty - lastBounty) / 6)), 'word of your crime gets round');
+      else if (lastCrimes != null && LAW.crimes > lastCrimes && T) gain(T.id, -3, 'word of your crime gets round');
+      lastBounty = LAW.bounty; lastCrimes = LAW.crimes; }
+  }
+
+  // ---------- prices ----------
+  const _shop = shopNode;
+  shopNode = function (n, msg) {
+    const T = townOfNpc(n); if (!T || !n || !n.shop) return _shop.apply(this, arguments);
+    const k = tierOf(T.id), f = k < 0 ? 1.15 : 1 - OFF[k]; if (f === 1) return _shop.apply(this, arguments);
+    const sv = n.shop; n.shop = sv.map(s => Object.assign({}, s, { price: k < 0 ? Math.ceil(s.price * f) : Math.max(1, s.price - Math.max(k >= 2 ? 1 : 0, Math.round(s.price * OFF[k]))) }));
+    try { const node = _shop.apply(this, arguments); if (node && node.text) node.text += ` <span class="dg">· ${k < 0 ? `${T.name} charges you extra` : `${ST.name(T.id).toLowerCase()}'s price in ${T.name}`}</span>`; return node; } finally { n.shop = sv; }
+  };
+
+  // ---------- greetings ----------
+  const GREET = {
+    '-1': ['I have heard about you.', 'Keep your hands where I can see them.', 'We do not want trouble here. Do you understand me?'],
+    1: ['Oh, it is you. Good.', 'Back again? Good to see you.', 'I know your face now. Come in, come in.'],
+    2: ['Well met, friend!', 'There you are! Sit down, have something.', 'Friend! I was just talking about you.'],
+    3: ['Half the town owes you something. The other half is working on it.', 'You honour us. Truly.', 'There goes our neighbour, they say. They mean you.'],
+    4: ['Make way, make way! Oh, it is you. You never let us make a fuss.', 'They will sing about you in the inn tonight. Badly, but they will sing.', 'My children play at being you. The one with the stick is you.'],
+  };
+  const TOWNG = { tide: [`The tide brings in all sorts. You are the good sort.`], north: [`Come to the fire. You have earned a place at it.`], sand: [`Water and shade for you, always, in Zahramar.`], emp: [`Seravel remembers its friends. We have little else to do but remember.`] };
+  const _root = npcRoot;
+  npcRoot = function (n, text) {
+    const node = _root.apply(this, arguments);
+    try { if (!text && node && n && n.B && !n.boss && !n.trader) { const T = townOfNpc(n); if (T) { const k = tierOf(T.id), seed = (n.seed || n.name.length) + MINDS.C.day;
+      if (k >= 2 || k < 0 || (k === 1 && seed % 3 === 0)) { const L = GREET[k].concat(k >= 2 ? TOWNG[T.id] : []); node.text = pick(L, seed); } } } } catch (_) {}
+    return node;
+  };
+  // overheard as you pass
+  const OVER = { 2: ['That one helped us.', 'Morning, friend!', 'Look who it is.'], 3: ['That is the one. Told you.', 'Good day to you!', 'There goes our neighbour.'], 4: ['It is them! Look!', 'Three cheers! Well, one. I am busy.', 'Our hero, buying turnips like anybody.'], '-1': ['That is the one. Watch your purse.', 'Thief.', 'Do not look at them.'] };
+  let ovT = 6;
+  function overheard(dt) { if ((ovT -= dt) > 0) return; ovT = 9 + Math.random() * 10; if (!AREA || AREA.name !== 'city' || DLG.open) return;
+    for (const n of TL.P) { if (!n.g.visible || n.talking) continue; const d = Math.hypot(n.g.position.x - PL.pos.x, n.g.position.z - PL.pos.z); if (d > 7) continue;
+      const k = tierOf(n.tl.T.id); if (k < 2 && k >= 0) return; try { MINDS.say(n.tlm, pick(OVER[k], Date.now() / 997)); } catch (_) {} return; } }
+
+  // ---------- a room at the inn ----------
+  const INN = {};
+  function inns() {
+    for (const T of TL.T) { if (INN[T.id]) continue; const L = LND.districts.find(s => s.race === T.race && s.kind === 'inn'); if (!L || !L.out) continue;
+      const ux = L.out.x - L.x, uz = L.out.z - L.z, l = Math.hypot(ux, uz) || 1, p = new THREE.Vector3(L.out.x - uz / l * 2.3, 0, L.out.z + ux / l * 2.3);
+      const I = INN[T.id] = { T, L, p };
+      CITY_SPOTS.push({ p, r: 1.4, can: () => AREA.name === 'city' && window.REST && !!REST.takeRoom, label: () => { const k = tierOf(T.id), night = DAYN.hour() >= 17 || DAYN.hour() < 7; return k >= 2 ? `Take your room at ${L.name} (on the house)` : `Take a room at ${L.name} for the ${night ? 'night' : 'afternoon'} (${night ? 8 : 3} gold${k < 0 ? ' — if they will have you' : ''})`; },
+        go: () => { const k = tierOf(T.id), night = DAYN.hour() >= 17 || DAYN.hour() < 7, cost = night ? 8 : 3; if (k < 0 && Math.random() < 0.5) { toast(`The keeper of ${L.name} says there is no room. There is plenty of room.`); return; } if (k >= 2) GAME.gold += cost; REST.takeRoom({ name: L.name, p }); } }); }
+  }
+
+  // ---------- a house of your own ----------
+  function houseLot(T) {
+    if (ST.house[T.id] != null) return LND.districts.find(s => s.id === ST.house[T.id]) || null;
+    const homes = LND.districts.filter(s => s.race === T.race && s.kind === 'home' && s.out); if (!homes.length) return null;
+    const used = new Set(T.S.map(s => s.home)); const free = homes.filter(h => !used.has(h));
+    const L = (free.length ? free : homes).slice().sort((a, b) => Math.hypot(a.x - T.sq[0], a.z - T.sq[1]) - Math.hypot(b.x - T.sq[0], b.z - T.sq[1]))[0]; return L;
+  }
+  const HS = {};
+  function houseSpots() {
+    for (const T of TL.T) { if (HS[T.id]) continue; const L = houseLot(T); if (!L) continue; HS[T.id] = L;
+      const ux = L.out.x - L.x, uz = L.out.z - L.z, l = Math.hypot(ux, uz) || 1, p = new THREE.Vector3(L.out.x + uz / l * 1.9, 0, L.out.z - ux / l * 1.9);
+      CITY_SPOTS.push({ p, r: 1.3, can: () => AREA.name === 'city' && tierOf(T.id) >= 3 && ST.house[T.id] == null, label: () => `Buy ${L.name} in ${T.name} (${HOUSE_COST} gold)`, go: () => buy(T) });
+      if (ST.house[T.id] != null) own(T, L); }
+  }
+  function buy(T) { const L = houseLot(T); if (!L) return; if (GAME.gold < HOUSE_COST) { toast(`The house is ${HOUSE_COST} gold. You have ${GAME.gold}.`); return; }
+    GAME.gold -= HOUSE_COST; ST.house[T.id] = L.id; own(T, L); try { sfxCoin(); } catch (_) {} card(`YOUR HOUSE IN ${T.name.toUpperCase()}`, 'A bed of your own, and your chest from home: what you keep in one, you will find in every house of yours.'); chron(`You bought a house in ${T.name}.`); }
+  function own(T, L) {
+    if (L._mine) return; L._mine = true; L.name = `your house in ${T.name}`; L.sub = 'Your own: a bed, and your chest';
+    for (const d of AREAS.city.doors) if (d.p === L.out) d.label = `Enter your house in ${T.name}`;
+    // whoever lived there has moved in with a cousin
+    const homes = LND.districts.filter(s => s.race === T.race && s.kind === 'home' && s.out && s !== L);
+    if (homes.length) T.S.forEach((sp, i) => { if (sp.home === L) { sp.home = homes[i % homes.length]; const n = TL.P.find(m => m.tl && m.tl.T === T && m.tl.i === sp.i); if (n) n.tl.home = sp.home; } });
+  }
+  // inside: the bed and the chest
+  function furnishMine() { const L = lotOfArea(); if (!L || !L._mine) return; const A = AREA; if (A._mine) return; A._mine = true;
+    const pl = A.plan || { W: 6, D: 6 }, W = pl.W, D = pl.D, V3 = THREE.Vector3;
+    A.spots.push({ p: new V3(-W / 4, 0, -D / 4), r: 1.6, can: () => !fadeEl.classList.contains('on'), label: () => 'Sleep in your own bed', go: () => { const night = DAYN.hour() >= 17 || DAYN.hour() < 7; GAME.gold += night ? 8 : 3; REST.takeRoom({ name: 'your own house', p: new V3() }); } });
+    A.spots.push({ p: new V3(W / 4, 0, -D / 4), r: 1.6, can: () => !!window.MYHOUSE, label: () => 'Open your chest', go: () => MYHOUSE.openChest() });
+    try { const g = new THREE.Group(), M = toon(0x6a4a2a, G_CLOTH), I = toon(0x3a3a3a, G_METAL); const b = mesh(new THREE.BoxGeometry(0.9, 0.5, 0.55), M, g, [0, 0.25, 0]); mesh(new THREE.BoxGeometry(0.94, 0.05, 0.08), I, g, [0, 0.5, 0.25]); mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.9, 10, 1, false, 0, PI), M, g, [0, 0.5, 0], null, [0, 0, PI / 2]); g.position.set(W / 4, 0, -D / 4 - 0.4); A.group.add(g); addOutlines(g); A.colliders.push({ x: W / 4, z: -D / 4 - 0.4, r: 0.5 }); } catch (_) {}
+  }
+
+  // ---------- the chip on the screen ----------
+  const HUD = document.createElement('div'); HUD.id = 'stHud';
+  HUD.style.cssText = 'position:fixed;right:14px;top:238px;z-index:7;pointer-events:none;font:12px Georgia,serif;color:#f0dcb0;text-shadow:0 1px 2px #000;display:none;text-align:right;background:rgba(24,18,10,.55);border:1px solid #6a5434;border-radius:6px;padding:3px 10px';
+  document.body.appendChild(HUD);
+  const COL = { '-1': '#e07a6a', 0: '#c8b898', 1: '#d8d0a0', 2: '#a8d890', 3: '#90c8f0', 4: '#ffd070' };
+  let hudT = 0, lastHere = null;
+  function hud(dt) { if ((hudT -= dt) > 0) return; hudT = 0.5; const T = townHere();
+    if (!T || (window.MENUS && MENUS.on) || DLG.open) { HUD.style.display = 'none'; lastHere = T ? lastHere : null; return; }
+    const k = tierOf(T.id), next = k >= 0 && k < 4 ? TIERS[k + 1][0] : null;
+    HUD.innerHTML = `${T.name} · <b style="color:${COL[k]}">${ST.name(T.id)}</b>${next != null ? ` <span style="opacity:.7">${Math.floor(ST.p[T.id])}/${next}</span>` : ''}`; HUD.style.display = 'block';
+    if (lastHere !== T.id) { lastHere = T.id; if (k !== 0) toast(`${T.name}: you are ${k < 0 ? 'distrusted' : k === 4 ? 'its hero' : 'a ' + TIERS[k][1].toLowerCase()} here.`); } }
+
+  // ---------- every frame / every second ----------
+  let pt = 0;
+  LND.ticks.push(dt => { try { hud(dt); overheard(dt); if ((pt -= dt) > 0) return; pt = 1; poll(); inns(); houseSpots(); furnishMine(); } catch (e) { if (!ST.err) { ST.err = e; console.error('standing', e); } } });
+  // inside a district house LND.ticks may not run: keep the furnishing hook on the area change too
+  { const _sa = setArea; setArea = function () { const r = _sa.apply(this, arguments); try { furnishMine(); } catch (_) {} return r; }; }
+
+  // ---------- saving ----------
+  setTimeout(() => { const _s = MINDS.save, _l = MINDS.load;
+    MINDS.save = function () { const o = _s.apply(this, arguments); try { if (o && typeof o === 'object') o.standing = { p: ST.p, house: ST.house, inited: ST.inited, seenQ, seenF }; } catch (_) {} return o; };
+    MINDS.load = function (S) { const r = _l.apply(this, arguments); try { lastGold = lastKills = lastBounty = lastCrimes = null; const s = S && S.standing; if (!s) { ST.inited = false; for (const k in seenQ) delete seenQ[k]; for (const k in seenF) delete seenF[k]; ST.p = { tide: 0, north: 0, sand: 0, emp: 0 }; ST.house = {}; } if (s) { Object.assign(ST.p, s.p || {}); ST.house = s.house || {}; ST.inited = !!s.inited; Object.assign(seenQ, s.seenQ || {}); Object.assign(seenF, s.seenF || {}); for (const T of TL.T) { const L = ST.house[T.id] != null && LND.districts.find(q => q.id === ST.house[T.id]); if (L) own(T, L); } } } catch (e) { console.error('standing load', e); } return r; }; }, 0);
+  setTimeout(() => { try { if (window.__dbg) Object.assign(__dbg, { XITEMS, ITEMS, CITY_SPOTS, hasItem, takeItem, gainGold, DLG, MINDS, LND, KEYS: K, updatePlayer: () => updatePlayer, DAYN: window.DAYN }); } catch (_) {} }, 0);
+} catch (e) { console.error('standing', e); } })();
+
+// ================= SAILING THE SALTGLASS SOUND: a boat of your own, the ferry, sea fishing and the wreck of the Merrow's Bell =================
+// * Wenna Keel, boatwright on Tidewick quay, sells the sloop Second Wind. It sails by the wind: fastest with the wind on its beam or
+//   quarter, slow when it runs dead before it, and it will not sail into it. The wind turns through the day and freshens in storms.
+// * The Gull's Way ferry runs a round of the sound: Tidewick, Crab Rock, Gallows Isle (once the Gulls are gone), Siren's Tooth and the
+//   Old Eye lighthouse. Board it at a stop for a few coins and step off at any other.
+// * With a fishing pole you can fish the sea from the shore, the quays or a boat: cast, wait for the bite, strike (F), then reel (hold F)
+//   without letting the line snap. What bites depends on the season, the hour and how far out you are.
+// * Out past Siren's Tooth the mast of the Merrow's Bell still shows above the water. Dive to her from a boat or swimming, four times,
+//   to search her hold, galley, lockers and the captain's cabin. Mind the eels.
+// Handle: window.SAIL { own, sloop, ferry, wind(), fish, wreck, dive() }
+(function () { try {
+  if (!window.COAST || !COAST.hull || !COAST.row) return;
+  const C = COAST, PI = Math.PI, TAU = PI * 2, V3 = THREE.Vector3, R_ = C.row, gy = (x, z) => WH(x, z), T = C.T;
+  const SV = window.SAIL = { own: false, wreck: 0, caught: 0, ride: null };
+  const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
+  const has = id => { try { return hasItem(id); } catch (_) { return false; } };
+  const dayH = () => window.DAYN ? DAYN.hour() : 12, season = () => window.SEASON ? SEASON.idx() : 1;
+  const dryAt = (x, z) => { for (const d of DECKS) if (x > d[0] && x < d[1] && z > d[2] && z < d[3]) return d[4]; const h = gy(x, z); return h > SEA_Y + 0.12 ? h : null; };
+
+  // ---------------------------------------------------------------- items ----------------------------------------------------------------
+  Object.assign(ICONC, {
+    sl_bottle: '<path d="M26 8 H38 V18 C46 22 48 28 48 36 V54 C48 58 44 60 40 60 H24 C20 60 16 58 16 54 V36 C16 28 18 22 26 18 Z" fill="#7ab8a8" fill-opacity=".75"/><rect x="25" y="4" width="14" height="7" rx="2" fill="#8a6236"/><rect x="22" y="32" width="20" height="16" rx="2" fill="#e8dcb8" transform="rotate(-8 32 40)"/>',
+    sl_boot: '<path d="M18 8 H36 V36 L54 44 C58 46 58 56 52 56 H16 C14 56 14 54 14 52 Z" fill="#4a3a2a"/><path d="M18 22 H36" stroke="#2a2018" stroke-width="3"/><path d="M40 44 C42 40 46 40 48 44" fill="none" stroke="#6a8a4a" stroke-width="3"/>',
+    sl_compass: '<circle cx="32" cy="32" r="24" fill="#c8a050"/><circle cx="32" cy="32" r="19" fill="#e8e0c8"/><path d="M32 14 L37 32 L32 50 L27 32 Z" fill="#a03020"/><path d="M32 32 L37 32 L32 50 L27 32 Z" fill="#2a3a4a"/><circle cx="32" cy="32" r="3" fill="#4a3a1a"/>',
+    sl_pearl: '<circle cx="32" cy="34" r="14" fill="#f0ece4"/><circle cx="27" cy="29" r="4" fill="#ffffff"/><path d="M10 50 C20 40 44 40 54 50 C44 58 20 58 10 50 Z" fill="#8a7a9a"/>',
+  });
+  Object.assign(XITEMS, {
+    fs_bass: { name: 'Sea Bass', icon: 'fish', wt: 1.2, use: 'eat', val: 9, desc: 'Silver and heavy, caught off the Saltglass coast. Restores 25 health, more cooked.' },
+    fs_tunny: { name: 'Tunny', icon: 'fish', wt: 4, use: 'eat', val: 22, desc: 'A great blue-backed fish from deep water. Restores 40 health; the cooks of Tidewick pay well for one.' },
+    fs_glasseel: { name: 'Glass Eel', icon: 'fish', wt: 0.2, val: 14, desc: 'Clear as water, with a heart you can see beating. Only bites on summer nights. Brewers want them.' },
+    fs_frostcod: { name: 'Frost Cod', icon: 'fish', wt: 1.6, use: 'eat', val: 11, desc: 'A winter cod, fat for the cold. Restores 30 health.' },
+    sl_bottle: { name: 'Message in a Bottle', icon: 'sl_bottle', wt: 0.4, use: 'read', val: 2, desc: 'Green glass, corked and waxed. There is a curl of paper inside.' },
+    sl_boot: { name: 'Sodden Boot', icon: 'sl_boot', wt: 1, val: 0, desc: 'One boot, full of sea. Its owner is presumably somewhere else.' },
+    sl_compass: { name: 'Merrow\'s Compass', icon: 'sl_compass', wt: 0.3, val: 90, desc: 'Brass and pearl, off the captain\'s table of the Merrow\'s Bell. While you carry it the wind seems to favour you: your boat sails a quarter faster.' },
+    sl_pearl: { name: 'Sea Pearl', icon: 'sl_pearl', wt: 0.05, val: 40, desc: 'Fat and pale, from an oyster bed in a drowned hold.' },
+  });
+  const EAT = { fs_bass: 25, fs_tunny: 40, fs_frostcod: 30 };
+  const NOTES = ['“To whoever finds this: the Merrow\'s Bell went down off Siren\'s Tooth with the captain\'s strongbox aboard. Her mast still shows at low water. I am not going back for it. — T.”',
+    '“Dear Mother, the sea is very big and I am very sick. Send biscuits.”', '“If found, return to Hob, Tidewick. Reward: my thanks, which are considerable.”', '“They say the Gull hid a share of every prize on the Tooth. They say a lot of things.”'];
+  const _use = useItem;
+  useItem = function (it) {
+    if (it && EAT[it.id] && it.count > 0) { it.count--; healPlayer(EAT[it.id]); toast(`+${EAT[it.id]} health`); if (INV.open) invRender(); return; }
+    if (it && it.id === 'sl_bottle' && it.count > 0) { it.count--; const t = NOTES[(SV.notes = (SV.notes || 0) + 1) % NOTES.length]; const g = Math.random() < 0.4 ? 5 + Math.floor(Math.random() * 15) : 0; if (g) gainGold(g); toast(`The note reads: ${t}${g ? ` Wrapped round it: ${g} gold.` : ''}`); if (/Merrow/.test(t)) SV.told = true; if (INV.open) invRender(); return; }
+    return _use.apply(this, arguments);
+  };
+
+  // ---------------------------------------------------------------- the wind ----------------------------------------------------------------
+  // the direction it blows toward (a heading, like a boat's yaw) and how hard
+  SV.wind = () => { const t = (MINDS.C.day * 1440 + (MINDS.C.t || 0)), w = window.WEATHER ? WEATHER.k : { storm: 0, rain: 0 };
+    return { a: 1.9 + Math.sin(t / 700) * 1.4 + Math.sin(t / 173) * 0.35, s: 0.75 + 0.45 * (w.storm || 0) + 0.15 * (w.rain || 0) }; };
+  const COMPASS = ['north', 'north-west', 'west', 'south-west', 'south', 'south-east', 'east', 'north-east'];
+  const fromName = a => { const fx = -Math.sin(a), fz = -Math.cos(a), ang = Math.atan2(fx, fz); return COMPASS[((Math.round(ang / (PI / 4)) % 8) + 8) % 8]; };   // +z is north, +x is west
+  // how fast a boat goes for the angle between its heading and where the wind blows (0 = running before it, PI = into it)
+  function pointOfSail(th) { const p = [[0, 1.15], [0.6, 1.55], [1.2, 1.65], [1.6, 1.5], [2.0, 1.05], [2.35, 0.55], [2.6, 0.22], [PI, 0.16]]; for (let i = 1; i < p.length; i++) if (th <= p[i][0]) { const [a, va] = p[i - 1], [b, vb] = p[i]; return va + (vb - va) * (th - a) / (b - a); } return 0.16; }
+
+  // ---------------------------------------------------------------- the sloop ----------------------------------------------------------------
+  function sailMesh(w, h, mat, x0 = 0, belly = 0.25) { const g = new THREE.BufferGeometry(), P = [], I = [], N = 8; for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) { const u = i / N, v = j / N, ww = w * u * (1 - v); P.push(x0 - ww, v * h, Math.sin(u * PI) * (1 - v) * belly * w); } for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + 1, c = a + N + 1, d = c + 1; I.push(a, c, b, b, c, d); } g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.castShadow = true; m.userData.noOutline = true; return m; }
+  function buildSloop(x, z, yaw) {
+    const g = C.at(x, z, SEA_Y, yaw); C.hull(g, 6.4, 2.1, 0.72, { draft: 0.5, tr: 0.62, deck: 0.12, rr: 0.045, n: 24, bot: C.DARK, paint: T(0x2a5a7a), sheer: 0.04 });
+    mesh(new THREE.BoxGeometry(1.5, 0.06, 1.0), C.WOOD, g, [0, 0.3, -1.9]); mesh(new THREE.BoxGeometry(1.2, 0.36, 0.06), C.WOOD, g, [0, 0.42, -2.42]);
+    const mast = C.limb(g, C.DARK, [0, 0, 0.9], [0, 7.4, 0.85], 0.09, 0.05, 9); mast.castShadow = true;
+    const boom = new THREE.Group(); boom.position.set(0, 1.25, 0.85); g.add(boom); C.limb(boom, C.DARK, [0, 0, 0], [0, 0, -3.1], 0.05, 0.04, 7);
+    const SAILM = toon(0xe8dcc0, G_CLOTH, { side: THREE.DoubleSide }), main = sailMesh(3.05, 5.9, SAILM, 0, 0.12); main.rotation.y = PI / 2; boom.add(main);
+    const jib = sailMesh(2.4, 5.2, SAILM, 0, 0.08); jib.position.set(0, 1.4, 1.0); jib.rotation.y = -PI / 2 + 0.25; g.add(jib); const forestay = C.limb(g, C.ROPE, [0, 1.3, 3.25], [0, 7.2, 0.9], 0.012, 0.012, 3);
+    mesh(new THREE.BoxGeometry(0.06, 0.06, 0.9), C.DARK, g, [0, 0.5, -3.25], null, [0.5, 0, 0]);   // the tiller
+    const name = (() => { try { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 48; const x2 = cv.getContext('2d'); x2.fillStyle = '#1c2a34'; x2.fillRect(0, 0, 256, 48); x2.fillStyle = '#e8d8a8'; x2.font = 'bold 30px Georgia'; x2.textAlign = 'center'; x2.fillText('SECOND WIND', 128, 34); const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; const m = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.26), new THREE.MeshBasicMaterial({ map: tx })); m.position.set(0, 0.5, -3.22); m.rotation.y = PI; g.add(m); return m; } catch (_) { return null; } })();
+    try { addOutlines(g); } catch (_) {} try { if (RZ.convert) RZ.convert(g); } catch (_) {}
+    C.BOB.push([g, SEA_Y + 0.03, 2.2, 0.6]); C.near(g, x, z, 420);
+    const b = { g, x, z, yaw, hx: x, hz: z, hy: yaw, sail: true, seat: [0, 0.34, -2.0], boom, main, nm: 'sloop' };
+    b.kf = hard => { const W = SV.wind(), th = Math.abs(wrapA(b.yaw - W.a)); return 1.3 * pointOfSail(th) * W.s * (has('sl_compass') ? 1.25 : 1) * (hard ? 1.1 : 1); };
+    return b;
+  }
+  // where it lies at its mooring: the first clear water north of the great pier
+  function mooring() { for (let r = 0; r < 30; r += 1.5) for (let k = 0; k < 12; k++) { const a = k / 12 * TAU, x = -1212 + Math.cos(a) * r, z = 112 + Math.sin(a) * r; if (C.wet(x, z) && C.wet(x + 3, z) && C.wet(x - 3, z) && C.wet(x, z + 3.5) && C.wet(x, z - 3.5) && gy(x, z) < SEA_Y - 1.2) return [x, z]; } return [-1214, 112]; }
+  let SL = null;
+  function ensureSloop() { if (SL || !SV.own) return SL; const [x, z] = mooring(); SL = SV.sloop = buildSloop(x, z, PI / 2); return SL; }
+  CITY_SPOTS.push({ p: new V3(), r: 4.2, can() { if (!SL || R_.b || (window.MOUNT && MOUNT.riding) || SV.ride) return false; this.p.set(SL.x, 0, SL.z); return true; }, label: () => 'Board the Second Wind', go: () => C.embark(SL) });
+  // the sail swings to the side away from the wind and fills with it
+  function trimSail(dt) { if (!SL || !SL.g.visible) return; const W = SV.wind(), rel = wrapA(W.a - SL.yaw), want = Math.abs(rel) < 0.35 ? 1.35 * Math.sign(rel || 1) : Math.max(-1.35, Math.min(1.35, -Math.sign(rel) * (PI - Math.abs(rel)) * 0.55));
+    SL.boom.rotation.y += (want - SL.boom.rotation.y) * Math.min(1, dt * 1.6); SL.main.scale.z = 0.3 + (R_.b === SL ? Math.min(1.4, SL.kf()) : 0.3) * 0.7; }
+
+  // ---------------------------------------------------------------- Wenna Keel, boatwright ----------------------------------------------------------------
+  const n0 = NPCS.length;
+  const wenna = LND.folk('tide', 8340, QUAY_X + 5.2, SEA_TOWN[1] - 31, -PI / 2, { key: 'sl_wenna', name: 'Wenna Keel', role: 'Boatwright of Tidewick', place: 'on the quay at Tidewick',
+    shop: [{ id: 't_rod1', price: 14 }, { id: 'l_smokedfish', price: 5 }], shopLine: 'Poles, line and hooks. The fish you will have to find yourself.',
+    greet: () => SV.own ? ['How does she sail? Do not tell me. I can see it in your face.', 'Keep her off the rocks and she will keep you off the bottom.'] : ['Looking at boats? Everybody looks. Nobody buys.', 'Mind the tar, it is still warm.'],
+    lines: ['A sloop is a simple thing: one mast, two sails, and a great deal of opinion about the wind. Put the wind on her side or behind your shoulder and she flies. Point her into it and she will sulk.',
+      'The Gull\'s Way ferry goes round the sound every hour or so. Old Brannoc has sailed it since before I was born. Ask him about the Merrow\'s Bell, if you have a week.',
+      'Fish from the end of the quays, or better, from a boat. The big tunny only come in deep water, well out past the rocks.'],
+    extra: (opts, n) => { if (!SV.own) opts.unshift({ t: 'I want to buy a boat.', hl: true, fn: () => ({ text: 'The Second Wind. Sloop-rigged, six and a half yards, oak frames and larch planks, and she has never once sunk. Two hundred and forty gold, and I will throw in the name.', opts: [{ t: `Buy the Second Wind <span class="pr">240g</span>`, fn: () => { if (GAME.gold < 240) return { text: 'Two hundred and forty. Not two hundred and thirty, not a promise. Come back with the rest.', opts: [{ t: 'Farewell.' }] }; GAME.gold -= 240; SV.own = true; ensureSloop(); try { sfxCoin(); } catch (_) {} toast('You bought the sloop Second Wind. She lies off the great pier.'); try { MINDS.C.log.unshift({ d: MINDS.C.day, txt: 'You bought a sloop, the Second Wind, from Wenna Keel in Tidewick.', kind: 'you' }); } catch (_) {} return { text: 'She is yours. She lies just north of the great pier. Mind the wind: it does not care what you want.', opts: [{ t: 'Farewell.' }] }; } }, { t: 'Not today.', fn: () => npcRoot(n) }] }) }); } }, { fem: true });
+
+  // ---------------------------------------------------------------- the ferry ----------------------------------------------------------------
+  const STOPS = [
+    { id: 'tide', name: 'Tidewick', at: [-1206, 128] }, { id: 'crab', name: 'Crab Rock', at: [ISLES[0][0] + 30, ISLES[0][1]], isle: 0 },
+    { id: 'gallows', name: 'Gallows Isle', at: [ISLES[1][0] + 64, ISLES[1][1] + 4], isle: 1, open: () => { try { return RLM.bossDown('marrek'); } catch (_) { return true; } } },
+    { id: 'siren', name: 'Siren\'s Tooth', at: [ISLES[2][0] + 40, ISLES[2][1]], isle: 2 }, { id: 'light', name: 'the Old Eye', at: [-1340, 296] },
+  ];
+  // a coarse map of open water, and the way across it between two stops
+  const WG = { x0: -1580, x1: -1150, z0: -270, z1: 470, c: 3 };
+  let WOK = null;
+  function waterGrid() { if (WOK) return WOK; const nx = Math.ceil((WG.x1 - WG.x0) / WG.c), nz = Math.ceil((WG.z1 - WG.z0) / WG.c), ok = new Uint8Array(nx * nz);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const x = WG.x0 + (i + 0.5) * WG.c, z = WG.z0 + (j + 0.5) * WG.c; ok[j * nx + i] = gy(x, z) < SEA_Y - 1.3 && C.wet(x, z) ? 1 : 0; }
+    const ok2 = new Uint8Array(ok.length); for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) { const k = j * nx + i; ok2[k] = ok[k] && ok[k - 1] && ok[k + 1] && ok[k - nx] && ok[k + nx] ? 1 : 0; }
+    return (WOK = { nx, nz, ok: ok2 }); }
+  function seaPath(ax, az, bx, bz) { const G = waterGrid(), { nx, nz, ok } = G, ci = x => Math.floor((x - WG.x0) / WG.c), cj = z => Math.floor((z - WG.z0) / WG.c), X = i => WG.x0 + (i + 0.5) * WG.c, Zc = j => WG.z0 + (j + 0.5) * WG.c;
+    const near = (x, z) => { const i0 = ci(x), j0 = cj(z); for (let r = 0; r < 12; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) { if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue; const i = i0 + di, j = j0 + dj; if (i > 0 && j > 0 && i < nx - 1 && j < nz - 1 && ok[j * nx + i]) return j * nx + i; } return -1; };
+    const S = near(ax, az), E = near(bx, bz); if (S < 0 || E < 0) return null; const N = nx * nz, g = new Float32Array(N).fill(1e9), pv = new Int32Array(N).fill(-1), dn = new Uint8Array(N), H = [];
+    const hf = k => Math.hypot(k % nx - E % nx, ((k / nx) | 0) - ((E / nx) | 0)), push = (f, k) => { H.push([f, k]); let i = H.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (H[p][0] <= H[i][0]) break; [H[p], H[i]] = [H[i], H[p]]; i = p; } }, pop = () => { const t = H[0], l = H.pop(); if (H.length) { H[0] = l; let i = 0; for (;;) { const a = 2 * i + 1, b = a + 1; let m = i; if (a < H.length && H[a][0] < H[m][0]) m = a; if (b < H.length && H[b][0] < H[m][0]) m = b; if (m === i) break; [H[m], H[i]] = [H[i], H[m]]; i = m; } } return t; };
+    g[S] = 0; push(hf(S), S); while (H.length) { const [, k] = pop(); if (dn[k]) continue; dn[k] = 1; if (k === E) break; const i = k % nx, j = (k / nx) | 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { if (!di && !dj) continue; const q = (j + dj) * nx + i + di; if (!ok[q] || dn[q]) continue; const c = g[k] + (di && dj ? 1.414 : 1); if (c < g[q]) { g[q] = c; pv[q] = k; push(c + hf(q), q); } } }
+    if (!dn[E]) return null; const raw = []; for (let k = E; k !== -1; k = pv[k]) raw.unshift([X(k % nx), Zc((k / nx) | 0)]);
+    const clear = (a, b) => { const d = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.ceil(d / 1.5); for (let s = 1; s < n; s++) { const x = a[0] + (b[0] - a[0]) * s / n, z = a[1] + (b[1] - a[1]) * s / n, i = ci(x), j = cj(z); if (!ok[j * nx + i]) return false; } return true; };
+    const out = [raw[0]]; let i = 0; while (i < raw.length - 1) { let j = raw.length - 1; while (j > i + 1 && !clear(raw[i], raw[j])) j--; out.push(raw[j]); i = j; } return out; }
+  const FER = SV.ferry = { g: null, x: 0, z: 0, yaw: 0, sp: 0, leg: null, wi: 0, stop: 0, dwell: 20, legs: {}, ready: false };
+  function buildFerry(x, z) {
+    const g = C.at(x, z, SEA_Y, 0); C.hull(g, 9.5, 3.2, 1.15, { draft: 0.8, tr: 0.7, deck: 0.78, rr: 0.06, n: 26, bot: C.DARK, paint: T(0x8a3a2a), sheer: 0.045 });
+    mesh(new THREE.BoxGeometry(2.0, 1.3, 2.2), C.WOOD, g, [0, 1.43, -2.4]); mesh(new THREE.BoxGeometry(2.3, 0.1, 2.5), C.DARK, g, [0, 2.13, -2.4]);
+    for (const s of [1, -1]) mesh(new THREE.BoxGeometry(0.1, 0.1, 4.6), C.WOOD, g, [s * 1.38, 1.6, 1.4]);
+    C.limb(g, C.DARK, [0, 0, 1.6], [0, 8.2, 1.55], 0.12, 0.06, 9); const SAILM = toon(0xd8c8a4, G_CLOTH, { side: THREE.DoubleSide }), sm = sailMesh(3.6, 6.4, SAILM, 0, 0.14); sm.position.set(0, 2.0, 1.55); sm.rotation.y = PI / 2; g.add(sm); C.limb(g, C.DARK, [0, 2.0, 1.55], [0, 2.0, -1.2], 0.05, 0.05, 6);
+    const flag = mesh(new THREE.PlaneGeometry(0.9, 0.5), toon(0x2a6a8a, G_CLOTH, { side: THREE.DoubleSide }), g, [0, 8.2, 1.1], null, [0, PI / 2, 0]);
+    try { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 48; const x2 = cv.getContext('2d'); x2.fillStyle = '#2a1a14'; x2.fillRect(0, 0, 256, 48); x2.fillStyle = '#f0d8a0'; x2.font = 'bold 28px Georgia'; x2.textAlign = 'center'; x2.fillText("THE GULL'S WAY", 128, 33); const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; for (const s of [1, -1]) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.3), new THREE.MeshBasicMaterial({ map: tx })); m.position.set(s * 1.62, 0.75, 2.4); m.rotation.y = s * PI / 2; g.add(m); } } catch (_) {}
+    try { addOutlines(g); } catch (_) {} try { if (RZ.convert) RZ.convert(g); } catch (_) {}
+    C.BOB.push([g, SEA_Y + 0.02, 4.1, 0.3]); C.near(g, x, z, 520); return g;
+  }
+  const man = LND.folk('tide', 8352, STOPS[0].at[0], STOPS[0].at[1], 0, { key: 'sl_brannoc', name: 'Old Brannoc', role: 'Ferryman of the Gull\'s Way', place: 'on the ferry across the sound',
+    greet: () => { const nx = STOPS[nextStop(FER.stop)]; return [`Next stop ${nx.name}. Six coins, or a good story.`, 'Sit anywhere but the bow. The bow is for the gulls.', 'All aboard that is coming aboard!']; },
+    lines: ['Forty years on this sound. I have seen the Gulls come and go, and the Bell go down, and a whale, twice. The whale was the better company.',
+      'The Merrow\'s Bell? Went down in a summer squall off Siren\'s Tooth, my first year on the water. The captain took his strongbox down with him. You can still see her mast at low tide.',
+      'The wind comes round with the day. A sailor reads it off the water. A landsman reads it off his hat, when it blows away.'] }, { old: true });
+  man.ferry = true; man.talkR = 2.6;
+  { const mine = NPCS.splice(n0); setTimeout(() => NPCS.push(...mine), 0); }
+  const nextStop = i => { for (let k = 1; k <= STOPS.length; k++) { const j = (i + k) % STOPS.length; if (!STOPS[j].open || STOPS[j].open()) return j; } return i; };
+  function ferryInit() { if (FER.ready) return; FER.ready = true; const p = STOPS[0].at; FER.g = buildFerry(p[0], p[1]); FER.x = p[0]; FER.z = p[1]; FER.yaw = PI / 2;
+    for (const s of STOPS) { const q = seaPath(s.at[0], s.at[1], s.at[0], s.at[1]); if (q && q[0]) s.dock = q[0]; else s.dock = s.at; }
+    FER.x = STOPS[0].dock[0]; FER.z = STOPS[0].dock[1]; }
+  function legPath(a, b) { const k = a + '>' + b; if (FER.legs[k] !== undefined) return FER.legs[k]; const A = STOPS[a].dock, B = STOPS[b].dock, p = seaPath(A[0], A[1], B[0], B[1]); return (FER.legs[k] = p); }
+  const deckPos = (o, lx, ly, lz) => { FER.g.updateMatrixWorld(true); return FER.g.localToWorld(o.set(lx, ly, lz)); };
+  const _dp = new V3();
+  function ferryTick(dt) {
+    if (!FER.ready) return; const g = FER.g;
+    if (FER.dwell > 0) { FER.dwell -= dt; FER.sp = Math.max(0, FER.sp - dt * 2); if (FER.dwell <= 0) { const nx = nextStop(FER.stop), p = legPath(FER.stop, nx); if (!p || p.length < 2) { FER.stop = nx; FER.dwell = 3; const d = STOPS[nx].dock; FER.x = d[0]; FER.z = d[1]; } else { FER.leg = p; FER.wi = 1; FER.to = nx; } } }
+    else if (FER.leg) { const q = FER.leg[FER.wi], dx = q[0] - FER.x, dz = q[1] - FER.z, d = Math.hypot(dx, dz), last = FER.wi === FER.leg.length - 1;
+      const want = Math.atan2(dx, dz), dy = wrapA(want - FER.yaw); FER.yaw += Math.max(-0.5 * dt, Math.min(0.5 * dt, dy));
+      const vmax = last ? Math.max(1.2, Math.min(6.2, d * 0.35)) : 6.2; FER.sp += Math.max(-2 * dt, Math.min(1.2 * dt, vmax * Math.max(0.2, Math.cos(dy)) - FER.sp));
+      FER.x += Math.sin(FER.yaw) * FER.sp * dt; FER.z += Math.cos(FER.yaw) * FER.sp * dt;
+      if (d < (last ? 1.2 : 4)) { FER.wi++; if (FER.wi >= FER.leg.length) { FER.leg = null; FER.stop = FER.to; FER.dwell = 38; FER.sp = 0; arrived(); } } }
+    g.position.x = FER.x; g.position.z = FER.z; g.rotation.y = FER.yaw; for (const n of C.NEAR) if (n[0] === g) { n[1] = FER.x; n[2] = FER.z; }
+    // the ferryman at the helm, and you on deck if you are riding
+    const mp = deckPos(_dp, 0.4, 0.8, -3.9); man.g.position.copy(mp); man.g.rotation.y = FER.yaw;
+  }
+  function arrived() { const s = STOPS[FER.stop]; if (SV.ride) toast(`The Gull's Way ties up at ${s.name}. E to step off, or stay aboard for ${STOPS[nextStop(FER.stop)].name}.`);
+    else if (AREA.name === 'city' && Math.hypot(PL.pos.x - FER.x, PL.pos.z - FER.z) < 60) try { MINDS.say({ n: man, first: 'Brannoc' }, `${s.name}! Ferry for ${STOPS[nextStop(FER.stop)].name}!`); } catch (_) {} }
+  // the ferryman stands where he is put
+  { const _un = updateNPC; updateNPC = function (n, dt, t) { if (n === man) { if (!FER.ready || AREA.name !== 'city') { n.g.visible = false; return; } n.g.visible = FER.g.visible; if (n.talking) n.mb = 0; else n.mb = 0; if (n.g.visible) animPerson(n, dt, t); return; } return _un(n, dt, t); }; }
+  // boarding, riding and stepping off
+  const fare = () => window.STANDING && STANDING.tier('tide') >= 4 ? 0 : 6;
+  CITY_SPOTS.push({ p: new V3(), r: 6, can() { if (!FER.ready || SV.ride || R_.b || FER.dwell <= 2 || (window.MOUNT && MOUNT.riding)) return false; this.p.set(FER.x, 0, FER.z); return true; },
+    label: () => `Board the ferry for ${STOPS[nextStop(FER.stop)].name} (${fare() ? fare() + ' gold' : 'free, for the hero of Tidewick'})`, go: () => board() });
+  function board() { const f = fare(); if (GAME.gold < f) { toast(`The fare is ${f} gold.`); return; } GAME.gold -= f; travelling = true; fadeEl.classList.add('on');
+    setTimeout(() => { SV.ride = { lx: (Math.random() - 0.5) * 1.2, lz: 0.6 + Math.random() * 1.6 }; SV.rvis = [SWORD.visible, SHIELDS.map(s => s.visible)]; PL.attack = null; PL.vel.set(0, 0, 0); fadeEl.classList.remove('on'); travelling = false; toast('You are aboard the Gull\'s Way. Look around; E steps off when she is tied up.'); }, 320); }
+  const blocked = (px, pz) => CITY_COLL.some(c => c.x !== undefined ? Math.hypot(c.x - px, c.z - pz) < c.r + 0.35 : (c.box && px > c.box[0] - 0.3 && px < c.box[1] + 0.3 && pz > c.box[2] - 0.3 && pz < c.box[3] + 0.3 && (c.h === undefined || c.h > 0.5)));
+  function landing(s, x, z) { if (s.isle != null) { const I = ISLES[s.isle], dx = I[0] - x, dz = I[1] - z, L = Math.hypot(dx, dz); for (let d = 1; d < L; d += 0.5) { const px = x + dx / L * d, pz = z + dz / L * d; if (dryAt(px, pz) != null) { for (let e = 1.5; e < 10; e += 0.5) { const qx = px + dx / L * e, qz = pz + dz / L * e; if (dryAt(qx, qz) != null && !blocked(qx, qz)) return [qx, qz]; } } } } return shoreNear(x, z); }
+  function shoreNear(x, z) { for (let d = 2; d <= 45; d += 0.8) for (let k = 0; k < 24; k++) { const a = k / 24 * TAU, px = x + Math.sin(a) * d, pz = z + Math.cos(a) * d, h = dryAt(px, pz); if (h == null) continue; if (CITY_COLL.some(c => c.x !== undefined ? Math.hypot(c.x - px, c.z - pz) < c.r + 0.35 : (c.box && px > c.box[0] - 0.3 && px < c.box[1] + 0.3 && pz > c.box[2] - 0.3 && pz < c.box[3] + 0.3 && (c.h === undefined || c.h > 0.5)))) continue; return [px, pz]; } return null; }
+  function stepOff(now) { if (!SV.ride) return; const go = () => { const p = landing(STOPS[FER.stop], FER.x, FER.z) || [FER.x + 3, FER.z]; SV.ride = null; PL.pos.set(p[0], 0, p[1]); PL.vel.set(0, 0, 0); }; if (now) return go(); travelling = true; fadeEl.classList.add('on'); setTimeout(() => { go(); fadeEl.classList.remove('on'); travelling = false; }, 280); }
+  { const _up = updatePlayer; updatePlayer = function (dt, time) { if (!SV.ride) return _up(dt, time); if (PL.dead || AREA !== AREAS.city) { stepOff(true); return _up(dt, time); } _up(dt, time); if (!SV.ride) return; const p = deckPos(_dp, SV.ride.lx, 0, SV.ride.lz); PL.pos.set(p.x, 0, p.z); PL.vel.set(0, 0, 0); PL.speed = PL.speedN = PL.moveBlend = 0; PL.attack = PL.queued = null; PL.swim = false; PL.air = false; PL.jy = PL.jv = 0; }; }
+  { const _ub = updateBody; updateBody = function (dt, time) { _ub(dt, time); if (!SV.ride || !FER.ready) return; try { const p = deckPos(_dp, SV.ride.lx, 0.8, SV.ride.lz); W.root.position.copy(p); W.root.updateMatrixWorld(true); } catch (_) {} }; }
+  { const _ua = updateArea; updateArea = function (dt) { _ua(dt); if (SV.ride && !DLG.open && !travelling) { const docked = FER.dwell > 0; INTERACT = docked ? { label: `Step off at ${STOPS[FER.stop].name}`, sub: `or stay aboard for ${STOPS[nextStop(FER.stop)].name}`, go: () => stepOff(false) } : null; if (INTERACT) { promptEl.classList.add('show'); promptEl.innerHTML = `<kbd>E</kbd>${INTERACT.label}<small>${INTERACT.sub}</small>`; } else { promptEl.classList.add('show'); promptEl.innerHTML = `<span style="opacity:.85">The Gull's Way, bound for ${STOPS[FER.to != null ? FER.to : nextStop(FER.stop)].name}</span>`; } } }; }
+  // the camera looks at you on deck, not at the sea bed under you
+  { const _uc = updateCamera; updateCamera = function (dt) { const B = R_.b; if (!(SV.ride && FER.ready) && !(B && B.sail)) return _uc(dt); const jy = PL.jy, g = groundAt(PL.pos.x, PL.pos.z), y = SV.ride ? deckPos(_dp, SV.ride.lx, 0.8, SV.ride.lz).y : B.g.position.y + 0.9; PL.jy = 2 * (y - g); try { _uc(dt); } finally { PL.jy = jy; } }; }
+  { const _sa = setArea; setArea = function () { if (SV.ride) stepOff(true); return _sa.apply(this, arguments); }; }
+  { const _st = startAttack; startAttack = function () { if (SV.ride || FS.on) return; return _st.apply(this, arguments); }; }
+
+  // ---------------------------------------------------------------- the wreck of the Merrow's Bell ----------------------------------------------------------------
+  const WK = SV.wreckAt = (() => { const cx = ISLES[2][0] + 60, cz = ISLES[2][1] - 70; for (let r = 0; r < 60; r += 3) for (let k = 0; k < 12; k++) { const x = cx + Math.cos(k / 12 * TAU) * r, z = cz + Math.sin(k / 12 * TAU) * r; if (gy(x, z) < SEA_Y - 4 && C.wet(x, z)) return [x, z]; } return [cx, cz]; })();
+  { const g = C.at(WK[0], WK[1], SEA_Y, 0.7); const m = C.limb(g, C.DARK, [0, -6, 0], [0.9, 3.6, 0.4], 0.16, 0.1, 9); C.limb(g, C.DARK, [-1.2, 2.4, 0.1], [2.6, 2.9, 0.6], 0.06, 0.05, 7); C.limb(g, C.ROPE, [0.8, 3.4, 0.4], [3.4, -0.2, -1.6], 0.02, 0.02, 3);
+    const rag = mesh(new THREE.PlaneGeometry(1.1, 1.3, 3, 3), toon(0x8a7a5a, G_CLOTH, { side: THREE.DoubleSide }), g, [1.6, 2.1, 0.45], null, [0, 0.2, 0.12]);
+    for (let k = 0; k < 5; k++) mesh(new THREE.BoxGeometry(0.9 + k * 0.2, 0.08, 0.26), C.WOOD, g, [Math.cos(k * 2.1) * (3 + k), 0.06, Math.sin(k * 2.1) * (3 + k)], null, [0, k, 0]);
+    try { addOutlines(g); } catch (_) {} C.near(g, WK[0], WK[1], 360); SV.wreckG = g; }
+  const DIVES = [
+    { what: 'the hold', line: 'Barrels burst, a drift of rotten rope, and in the silt an oyster bed grown over a cask. You prise out a pearl and a purse.', give: () => { gainGold(45); addItem('sl_pearl', 1); } },
+    { what: 'the galley', line: 'Pots and pans, a cook\'s cleaver, and two flasks still stoppered with wax.', give: () => { addItem('tl_wine', 2); addItem('potion', 2); } },
+    { what: 'the bosun\'s locker', line: 'Lamps, a sail-maker\'s kit, and a bag of strange blue glass and amber, traded from somewhere far away.', give: () => { addItem('dz_glass', 2); addItem('tl_amber', 1); gainGold(20); } },
+    { what: 'the captain\'s cabin', line: 'The door gives at last. The strongbox is there, and on the chart table, under a skin of silt, a brass compass that still finds north.', give: () => { gainGold(110); addItem('sl_compass', 1); } },
+  ];
+  const OV = document.createElement('div'); OV.style.cssText = 'position:fixed;inset:0;z-index:40;pointer-events:none;opacity:0;transition:opacity .7s;background:radial-gradient(ellipse at 50% 20%,rgba(60,140,150,.55),rgba(4,24,34,.96) 70%);display:flex;align-items:center;justify-content:center;color:#cfe8e4;font:italic 19px Georgia;text-align:center;padding:0 12vw;text-shadow:0 2px 4px #000'; document.body.appendChild(OV);
+  const nearWreck = () => AREA.name === 'city' && Math.hypot(PL.pos.x - WK[0], PL.pos.z - WK[1]) < 9;
+  SV.dive = dive;
+  function dive() { if (SV.diving) return; if (SV.wreck >= DIVES.length) { toast('You have searched the Merrow\'s Bell from stem to stern. The sea can have the rest.'); return; } SV.diving = true; const D = DIVES[SV.wreck];
+    OV.textContent = `You fill your lungs and go down to ${D.what}…`; OV.style.opacity = '1'; try { DGK.snd.noise(0.05, 500, 1.4); } catch (_) {}
+    setTimeout(() => { const safe = (SV.breath || 0) > performance.now() / 1000, bit = !safe && Math.random() < 0.35; OV.textContent = D.line + (bit ? ' Something long and grey bites your arm in the dark!' : '');
+      D.give(); SV.wreck++; if (bit) try { hurtPlayer(14, null); } catch (_) {}
+      setTimeout(() => { OV.style.opacity = '0'; SV.diving = false; toast(SV.wreck >= DIVES.length ? 'You come up gasping. The Merrow\'s Bell has given up her last secret.' : `You come up gasping. ${DIVES.length - SV.wreck} more part${DIVES.length - SV.wreck > 1 ? 's' : ''} of the wreck to search.`); try { MINDS.C.log.unshift({ d: MINDS.C.day, txt: `You dived on the wreck of the Merrow's Bell and searched ${D.what}.`, kind: 'you' }); } catch (_) {} }, 3600); }, 1800); }
+  CITY_SPOTS.push({ p: new V3(WK[0], 0, WK[1]), r: 7, can: () => PL.swim && !SV.diving && SV.wreck < DIVES.length, label: () => 'Dive to the wreck of the Merrow\'s Bell', go: dive });
+
+  // ---------------------------------------------------------------- fishing ----------------------------------------------------------------
+  const FS = SV.fish = { on: false };
+  const ROD = new THREE.Group(); { const m = toon(0x8a6236, G_CLOTH); const r = mesh(new THREE.CylinderGeometry(0.012, 0.022, 2.2, 6), m, ROD, [0, 1.1, 0]); r.castShadow = true; mesh(new THREE.TorusGeometry(0.05, 0.015, 5, 10), toon(0x6a6a6a, G_METAL), ROD, [0.04, 0.35, 0], null, [0, PI / 2, 0]); ROD.visible = false; scene.add(ROD); }
+  const lineG = new THREE.BufferGeometry(); lineG.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(6), 3)); const LINE = new THREE.Line(lineG, new THREE.LineBasicMaterial({ color: 0xe8e8e0, transparent: true, opacity: 0.7 })); LINE.frustumCulled = false; LINE.visible = false; scene.add(LINE);
+  const BOBR = new THREE.Group(); mesh(new THREE.SphereGeometry(0.07, 10, 8), new THREE.MeshBasicMaterial({ color: 0xd83020 }), BOBR, [0, 0.03, 0]); mesh(new THREE.SphereGeometry(0.07, 10, 8, 0, TAU, 0, PI / 2), new THREE.MeshBasicMaterial({ color: 0xf0f0e8 }), BOBR, [0, 0.05, 0]); BOBR.visible = false; scene.add(BOBR);
+  const FBAR = document.createElement('div'); FBAR.style.cssText = 'position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:8;pointer-events:none;width:320px;display:none;font:12px Georgia,serif;color:#f0e0c0;text-shadow:0 1px 2px #000;text-align:center'; document.body.appendChild(FBAR);
+  const onRow = () => !!R_.b, rodTier = () => window.TOOLS ? TOOLS.tier('rod') : -1;
+  // a cast lands about here: off the side of the boat, or ahead of you from the shore
+  function castPoint() { const b = R_.b; if (b) { const s = Math.sin(cam.yaw) * Math.cos(b.yaw) - Math.cos(cam.yaw) * Math.sin(b.yaw) > 0 ? 1 : -1, a = b.yaw + s * PI / 2; return [b.x + Math.sin(a) * 4.5, b.z + Math.cos(a) * 4.5]; }
+    const a = PL.yaw; for (const d of [5, 6.5, 4, 8]) { const x = PL.pos.x + Math.sin(a) * d, z = PL.pos.z + Math.cos(a) * d; if (gy(x, z) < SEA_Y - 0.5 && C.wet(x, z)) return [x, z]; } return null; }
+  const fishable = () => AREA.name === 'city' && PL.pos.x < -1120 && rodTier() >= 0 && !SV.ride && !(window.MOUNT && MOUNT.riding) && !PL.swim && !FS.on && !DLG.open && !!castPoint();
+  CITY_SPOTS.push({ p: new V3(), r: 2.5, can() { if (onRow() || !fishable()) return false; this.p.set(PL.pos.x, 0, PL.pos.z); return true; }, label: () => 'Cast a line into the sea', go: () => castLine() });
+  function pickFish() { const s = season(), h = dayH(), night = h < 5 || h >= 21, b = R_.b, far = b ? Math.abs(b.x - shoreX(b.z)) : 0, lure = has('cr_lure') ? 2 : 1;
+    const T = [['fish', 60], ['fs_bass', 14 * lure], ['sl_boot', 5], ['sl_bottle', 3 * lure], ['fs_frostcod', s === 3 ? 22 : 0], ['fish', s === 1 ? 25 : 0], ['fs_glasseel', s === 1 && night ? 10 * lure : 0], ['fs_tunny', b && far > 45 ? 9 * lure : 0]];
+    let sum = 0; for (const t of T) sum += t[1]; let r = Math.random() * sum; for (const t of T) { r -= t[1]; if (r <= 0) return t[0]; } return 'fish'; }
+  const PULL = { fish: 1, fs_bass: 1.5, fs_frostcod: 1.4, fs_tunny: 2.3, fs_glasseel: 1.1, sl_boot: 0.4, sl_bottle: 0.3 };
+  function castLine() { if (rodTier() < 0) { toast('You need a fishing pole. Wenna Keel sells them on the quay, or tie one together (CRAFT & COOK).'); return; } const p = castPoint(); if (!p) { toast('Face open water to cast.'); return; }
+    FS.on = true; FS.ph = 'cast'; FS.t = 0.7; FS.bx = p[0]; FS.bz = p[1]; FS.at = [PL.pos.x, PL.pos.z]; FS.reel = false; FS.prog = 0; FS.ten = 0; FS.fish = null;
+    if (!R_.b) PL.yaw = Math.atan2(p[0] - PL.pos.x, p[1] - PL.pos.z); ROD.visible = LINE.visible = true; if (!R_.b) { FS.vis = [SWORD.visible, SHIELDS.map(s => s.visible)]; SWORD.visible = false; for (const s of SHIELDS) s.visible = false; } toast('You cast your line. Wait for the bite, then strike with F.'); }
+  function endFish(msg) { if (FS.vis) { SWORD.visible = FS.vis[0]; SHIELDS.forEach((s, i) => s.visible = FS.vis[1][i]); FS.vis = null; } FS.on = false; ROD.visible = LINE.visible = BOBR.visible = false; FBAR.style.display = 'none'; if (msg) toast(msg); }
+  function fishTick(dt, t) {
+    if (!FS.on) return; if (AREA.name !== 'city' || PL.dead || SV.ride) return endFish();
+    const moved = !R_.b && Math.hypot(PL.pos.x - FS.at[0], PL.pos.z - FS.at[1]) > 0.6, boatMoving = R_.b && Math.abs(R_.sp) > 1.2; if (moved || boatMoving) return endFish('You reel in your line.');
+    const bobY = SEA_Y + 0.02 + Math.sin(t * 2.4) * 0.04;
+    if (FS.ph === 'cast') { FS.t -= dt; if (FS.t <= 0) { FS.ph = 'wait'; const s = season(); FS.t = (3 + Math.random() * 7) * (s === 1 ? 0.65 : s === 3 ? 1.3 : 1) * (has('cr_lure') ? 0.7 : 1) * (rodTier() > 0 ? 0.85 : 1); BOBR.visible = true; try { DGK.snd.noise(0.02, 1400, 0.2); } catch (_) {} } }
+    else if (FS.ph === 'wait') { FS.t -= dt; if (FS.t <= 0) { FS.ph = 'bite'; FS.t = 0.95; FS.fish = pickFish(); try { RLM.tone('sine', 880, 660, 0.12, 0.03); } catch (_) {} } }
+    else if (FS.ph === 'bite') { FS.t -= dt; if (FS.t <= 0) { FS.ph = 'wait'; FS.t = 3 + Math.random() * 5; toast('It took the bait and ran. Strike sooner!'); } }
+    else if (FS.ph === 'fight') { const p = PULL[FS.fish] || 1; FS.surge = (FS.surge || 0) - dt; if (FS.surge <= 0) { FS.surge = 0.6 + Math.random() * 1.6; FS.kick = (0.4 + Math.random()) * p; }
+      const kick = FS.kick > 0 ? FS.kick * 38 * dt : 0; FS.kick = Math.max(0, (FS.kick || 0) - dt * 2.2);
+      if (FS.reel) { FS.prog += 26 / p * dt; FS.ten += (34 * p) * dt + kick; } else { FS.prog = Math.max(0, FS.prog - 5 * p * dt); FS.ten = Math.max(0, FS.ten - 60 * dt) + kick * 0.6; }
+      if (FS.ten >= 100) return endFish(`Snap! The line parts and ${FS.fish === 'fs_tunny' ? 'something enormous' : 'the fish'} is gone.`);
+      if (FS.prog >= 100) { addItem(FS.fish, 1); SV.caught++; try { PROGX.skillXP('forage', FS.fish === 'fs_tunny' ? 10 : 4); } catch (_) {} const nm = itemName(FS.fish); endFish(FS.fish === 'sl_boot' ? 'You land… a boot. One boot.' : FS.fish === 'sl_bottle' ? 'You land a bottle with something inside it!' : `You land ${/^[AEIOU]/.test(nm) ? 'an' : 'a'} ${nm}!`); try { sfxNote(); } catch (_) {} return; }
+      FBAR.innerHTML = `<div style="margin-bottom:3px">${FS.reel ? 'Reeling…' : 'Hold F to reel · let go when the line strains'}</div><div style="height:8px;background:#0008;border:1px solid #6a5434;border-radius:4px;margin-bottom:4px"><div style="height:100%;width:${FS.prog}%;background:#6ab0d8;border-radius:4px"></div></div><div style="height:6px;background:#0008;border:1px solid #6a3434;border-radius:3px"><div style="height:100%;width:${Math.min(100, FS.ten)}%;background:${FS.ten > 75 ? '#e04030' : '#d8a040'};border-radius:3px"></div></div><div style="opacity:.7;margin-top:2px">catch · line strain</div>`; FBAR.style.display = 'block'; }
+    if (FS.ph === 'wait' || FS.ph === 'cast') FBAR.style.display = 'none';
+    if (FS.ph === 'bite') { FBAR.innerHTML = '<b style="font-size:16px;color:#ffd070">A bite! Strike — F!</b>'; FBAR.style.display = 'block'; }
+    const dip = FS.ph === 'bite' ? -0.12 : FS.ph === 'fight' ? -0.06 + Math.sin(t * 9) * 0.05 : 0; BOBR.position.set(FS.bx, bobY + dip, FS.bz);
+  }
+  // the pole in your hand and the line to the float
+  const _tip = new V3(), _hq = new THREE.Quaternion();
+  { const _ub = updateBody; updateBody = function (dt, time) { _ub(dt, time); if (!FS.on) return; try { const f = W.fist[1][0]; f.updateMatrixWorld(true); f.getWorldPosition(ROD.position); const a = R_.b ? Math.atan2(FS.bx - R_.b.x, FS.bz - R_.b.z) : PL.yaw; ROD.rotation.set(0, 0, 0); ROD.quaternion.setFromAxisAngle(new V3(Math.cos(a), 0, -Math.sin(a)), 0.95 + (FS.ph === 'fight' ? Math.sin(time * 7) * 0.1 + 0.15 : 0)); ROD.rotation.y = 0; ROD.updateMatrixWorld(true); _tip.set(0, 2.2, 0); ROD.localToWorld(_tip);
+      const P = lineG.attributes.position; P.setXYZ(0, _tip.x, _tip.y, _tip.z); P.setXYZ(1, FS.ph === 'cast' ? _tip.x + (FS.bx - _tip.x) * (1 - FS.t / 0.7) : FS.bx, FS.ph === 'cast' ? _tip.y : BOBR.position.y + 0.05, FS.ph === 'cast' ? _tip.z + (FS.bz - _tip.z) * (1 - FS.t / 0.7) : FS.bz); P.needsUpdate = true; } catch (_) {} }; }
+  // F: cast from a boat, strike, reel; F near the wreck from a boat: dive
+  addEventListener('keydown', e => { if (e.code !== 'KeyF' || e.repeat || DLG.open || (window.MENUS && MENUS.on)) return;
+    if (FS.on) { e.stopImmediatePropagation(); e.preventDefault(); if (FS.ph === 'bite') { FS.ph = 'fight'; FS.prog = 12; FS.ten = 20; FS.reel = true; try { DGK.snd.noise(0.03, 1200, 0.3); } catch (_) {} } else if (FS.ph === 'fight') FS.reel = true; return; }
+    if (R_.b && AREA.name === 'city') { e.stopImmediatePropagation(); e.preventDefault(); if (nearWreck()) dive(); else castLine(); } }, true);
+  addEventListener('keyup', e => { if (e.code === 'KeyF' && FS.on) FS.reel = false; }, true);
+
+  // ---------------------------------------------------------------- the wind and the boat on the screen ----------------------------------------------------------------
+  const WH_ = document.createElement('div'); WH_.style.cssText = 'position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:7;pointer-events:none;font:12px Georgia,serif;color:#e8f0f0;text-shadow:0 1px 2px #000;display:none;background:rgba(10,24,30,.5);border:1px solid #3a6a74;border-radius:6px;padding:3px 12px'; document.body.appendChild(WH_);
+  let hT = 0;
+  function hud(dt) { if ((hT -= dt) > 0) return; hT = 0.25; const b = R_.b; if (!b || AREA.name !== 'city' || (window.MENUS && MENUS.on)) { WH_.style.display = 'none'; return; }
+    const W = SV.wind(), rel = wrapA(W.a - b.yaw), arrow = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'][((Math.round(-rel / (PI / 4)) % 8) + 8) % 8], sp = Math.abs(R_.sp) * 1.94;
+    const st = W.s > 1.05 ? 'a gale' : W.s > 0.9 ? 'a fresh wind' : 'a light wind', tip = b.sail ? (Math.abs(rel) > 2.6 ? ' · running dead before it' : Math.abs(rel) < 0.6 ? ' · into the wind: she will not sail' : '') : '';
+    WH_.innerHTML = `${b.sail ? '⛵' : '🚣'} ${st} from the ${fromName(W.a)} <b style="font-size:15px">${arrow}</b> · ${sp.toFixed(1)} knots${tip}${rodTier() >= 0 ? ' · <span style="opacity:.8">F: ' + (nearWreck() ? 'dive to the wreck' : 'cast a line') + '</span>' : nearWreck() ? ' · <span style="opacity:.8">F: dive to the wreck</span>' : ''}`; WH_.style.display = 'block'; }
+
+  // ---------------------------------------------------------------- every frame ----------------------------------------------------------------
+  let init = false;
+  LND.ticks.push((dt, t) => { try { const px = camera.position.x; if (!init && px < -700) { init = true; ferryInit(); ensureSloop(); }
+      if (!init) return; ferryTick(dt); trimSail(dt); fishTick(dt, t); hud(dt);
+      if (SV.ride && FER.dwell <= 0 && !SV.toldLeg) { SV.toldLeg = true; } if (FER.dwell > 0) SV.toldLeg = false; } catch (e) { if (!SV.err) { SV.err = e; console.error('sailing', e); } } });
+
+  // ---------------------------------------------------------------- saving ----------------------------------------------------------------
+  setTimeout(() => { const _s = MINDS.save, _l = MINDS.load;
+    MINDS.save = function () { const o = _s.apply(this, arguments); try { if (o && typeof o === 'object') o.sailing = { own: SV.own, wreck: SV.wreck, caught: SV.caught, notes: SV.notes || 0 }; } catch (_) {} return o; };
+    MINDS.load = function (S) { const r = _l.apply(this, arguments); try { const s = S && S.sailing; SV.own = !!(s && s.own); SV.wreck = (s && s.wreck) || 0; SV.caught = (s && s.caught) || 0; SV.notes = (s && s.notes) || 0; if (SV.own && init) ensureSloop(); if (!SV.own && SL) { SL.g.visible = false; SL.g.removeFromParent(); SL = SV.sloop = null; } } catch (e) { console.error('sailing load', e); } return r; }; }, 0);
+} catch (e) { console.error('sailing', e); } })();
+
+// ================= WARES OF THE FOUR LANDS: cooking with wine, dates and salt fish; glass and amber worked into things you carry =================
+// New dishes and draughts join the recipe book (found by trying, like the rest): salt fish pie that keeps you going a long while on the road,
+// date cakes, baked sea bass, spiced tunny, mulled Seravel red, and a glass-eel draught that lets you hold your breath on the wreck.
+// On the CRAFT page: a skyglass lantern (over a fire) that lights itself at your belt at night, a glass-bead lure that brings better fish
+// sooner, and two amber charms: a ward-charm (less damage taken) and a fly-in-amber luck charm (more gold found). Charms work while carried.
+// Handle: window.LANDCRAFT { R, has(id) }
+(function () { try {
+  if (!window.COOKING || !COOKING.add || !window.TOOLS || !TOOLS.page) return;
+  const CK = window.COOKING, TL = window.TOOLS, V3 = THREE.Vector3, nowS = () => performance.now() / 1000;
+  const has = id => { const it = ITEMS.find(i => i.id === id); return it ? it.count || 0 : 0; };
+  const LC = window.LANDCRAFT = { has };
+
+  // ---------- the kitchen and the still ----------
+  const RC = [
+    ['cook', ['tl_saltfish', 'wheat'], 'k_fishpie', 'Sailor\'s Salt Fish Pie', 'cake', { heal: 45, dmg: [0.12, 900] }, 'the sea\'s keeping fish, and grain from the fields'],
+    ['cook', ['tl_dates', 'honey'], 'k_datecake', 'Zahramar Date Cake', 'cake', { heal: 40, dmg: [0.1, 360] }, 'sweet fruit from the south, made sweeter'],
+    ['cook', ['tl_dates', 'wheat', 'spice'], 'k_datebread', 'Caravan Bread', 'bread', { heal: 55, dmg: [0.14, 720] }, 'southern fruit, grain and a costly spice'],
+    ['cook', ['fs_bass', 'herb'], 'k_bass', 'Herb-baked Sea Bass', 'bowl', { heal: 60, dmg: [0.15, 360] }, 'a silver fish of the sea, and a warming leaf'],
+    ['cook', ['fs_tunny', 'salt', 'spice'], 'k_tunny', 'Spiced Tunny Steak', 'bowl', { heal: 85, dmg: [0.22, 420], ward: [0.1, 300] }, 'a great fish of deep water, the sea and a costly spice'],
+    ['cook', ['fs_frostcod', 'herb'], 'k_cod', 'Winter Cod Chowder', 'bowl', { heal: 55, ward: [0.08, 600] }, 'a cold-water fish, and a warming leaf'],
+    ['brew', ['tl_wine', 'spice'], 'k_mulled', 'Mulled Seravel Red', 'mug', { heal: 20, ward: [0.12, 600] }, 'wine from the west, and a costly spice', 'warms you to the bones: 12% less damage taken for 10 min'],
+    ['brew', ['tl_wine', 'berry'], 'k_cordial', 'Vintner\'s Cordial', 'mug', { dmg: [0.15, 300], drunk: true }, 'wine from the west, and something from the brambles'],
+    ['brew', ['fs_glasseel', 'salt'], 'k_eeldraught', 'Drowned Man\'s Draught', 'potion', { heal: 10, breath: 900 }, 'a fish you can see through, and the sea', 'lets you hold your breath far longer: no eel will catch you on a dive for 15 min'],
+  ];
+  for (const r of RC) if (r[1].every(i => XITEMS[i] || i === 'wheat' || i === 'herb' || i === 'berry')) CK.add(r);
+  LC.R = RC;
+  // effects the kitchen does not know: breath under water
+  const _use = useItem;
+  useItem = function (it) { try { const r = it && it.count > 0 && RC.find(x => x[2] === it.id); if (r && r[5].breath && window.SAIL) { SAIL.breath = nowS() + r[5].breath; toast('Your chest feels as deep as a well. You could stay under a long while.'); } } catch (_) {} return _use.apply(this, arguments); };
+
+  // ---------- glass and amber on the CRAFT page ----------
+  Object.assign(ICONC, {
+    cr_lantern: '<path d="M24 14 H40 L44 20 V48 L40 54 H24 L20 48 V20 Z" fill="#2a3a4a" stroke="#1a1a1a" stroke-width="2"/><rect x="24" y="20" width="16" height="28" fill="#8ad0e8" fill-opacity=".8"/><path d="M32 26 C36 32 36 40 32 42 C28 40 28 32 32 26 Z" fill="#ffd070"/><path d="M26 14 C26 6 38 6 38 14" fill="none" stroke="#3a3a3a" stroke-width="3"/>',
+    cr_lure: '<path d="M14 50 C24 30 40 26 52 14" fill="none" stroke="#d8d8d0" stroke-width="1.5"/><circle cx="24" cy="40" r="7" fill="#6ac0e0"/><circle cx="36" cy="30" r="6" fill="#e0a030"/><circle cx="45" cy="21" r="5" fill="#6ac0e0"/><path d="M18 46 C14 52 16 56 20 54" fill="none" stroke="#8a8a8a" stroke-width="3"/>',
+    cr_ward: '<path d="M32 8 L50 18 V34 C50 46 40 54 32 58 C24 54 14 46 14 34 V18 Z" fill="#d89030" stroke="#6a3a10" stroke-width="2"/><path d="M32 18 L42 24 V34 C42 40 37 45 32 48 C27 45 22 40 22 34 V24 Z" fill="#f0c060" fill-opacity=".8"/><path d="M28 6 C28 2 36 2 36 6" fill="none" stroke="#4a3a2a" stroke-width="3"/>',
+    cr_luck: '<ellipse cx="32" cy="36" rx="16" ry="20" fill="#e0a040" stroke="#6a3a10" stroke-width="2"/><ellipse cx="32" cy="36" rx="10" ry="14" fill="#f8d070" fill-opacity=".6"/><path d="M28 34 L36 34 M30 30 L26 26 M34 30 L38 26 M32 34 V42" stroke="#2a1a10" stroke-width="2"/><path d="M28 16 C28 10 36 10 36 16" fill="none" stroke="#4a3a2a" stroke-width="3"/>',
+  });
+  Object.assign(XITEMS, {
+    cr_lantern: { name: 'Skyglass Lantern', icon: 'cr_lantern', wt: 0.8, val: 30, cat: 'misc', desc: 'Blue desert glass in an iron cage. While you carry it, it lights itself at your belt after dark.' },
+    cr_lure: { name: 'Glass-bead Lure', icon: 'cr_lure', wt: 0.05, val: 18, cat: 'misc', desc: 'Skyglass and amber beads on a hook. While you carry it, fish bite sooner, and the rarer ones bite twice as often.' },
+    cr_ward: { name: 'Amber Ward-charm', icon: 'cr_ward', wt: 0.1, val: 60, cat: 'misc', desc: 'Three drops of Skarnholt amber set in leather. While you carry it, blows land a little softer on you (8% less damage).' },
+    cr_luck: { name: 'Fly-in-Amber Luck Charm', icon: 'cr_luck', wt: 0.05, val: 45, cat: 'misc', desc: 'An old fly in older amber, on a linen cord. While you carry it, you find a tenth more gold.' },
+  });
+  const ok = id => !!XITEMS[id];
+  const MK = [
+    { id: 'cr_lantern', need: { dz_glass: 2, ing_fe: ok('ing_fe') ? 1 : 0, resin: ok('resin') ? 1 : 0 }, fire: true, what: 'Blue glass and an iron cage. Glass wants a fire to work.' },
+    { id: 'cr_lure', need: { dz_glass: 1, tl_amber: 1 }, what: 'Beads for a fishing line.' },
+    { id: 'cr_ward', need: { tl_amber: 3, leather: ok('leather') ? 1 : 0 }, what: 'Amber set in leather.' },
+    { id: 'cr_luck', need: { tl_amber: 2, linen: ok('linen') ? 1 : 0 }, what: 'Amber on a cord.' },
+  ];
+  for (const m of MK) for (const k in m.need) if (!m.need[k]) delete m.need[k];
+  const word = need => Object.entries(need).map(([id, n]) => { const h = has(id); return `<span style="color:${h >= n ? '#a8d08a' : '#e08a70'}">${itemName(id)} ${h}/${n}</span>`; }).join(' &nbsp; ');
+  const can = need => Object.entries(need).every(([id, n]) => has(id) >= n);
+  const pic = id => ICONC[id] ? `<svg viewBox="0 0 64 64" width="34" height="34" style="vertical-align:middle;margin-right:10px;flex:none" stroke="#0d0b09" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONC[id]}</svg>` : '';
+  const _page = TL.page;
+  TL.page = msg => { let h = _page(msg); h += `<div class="sub" style="margin-top:12px">Glass from the south and amber from the north: the Four Winds wagon carries both, and the sea gives up a little of each.</div>`;
+    for (const m of MK) { const X = XITEMS[m.id], cold = m.fire && !TL.nearFire(), got = has(m.id) > 0;
+      h += `<div class="ckrow" style="display:flex;align-items:center">${pic(m.id)}<div style="flex:1"><b>${X.name}</b> <span class="dg">${m.what}</span><br>${got ? '<span style="color:#a8d08a">You have one.</span> ' : ''}${word(m.need)}${cold ? '<br><span style="color:#e08a70">Build a campfire to work glass.</span>' : ''}</div><button class="act" data-mk="lc_${m.id}" ${can(m.need) && !cold ? '' : 'disabled style="opacity:.4"'}>MAKE</button></div>`; }
+    return h; };
+  const _make = TL.make;
+  TL.make = k => { if (!/^lc_/.test(k)) return _make(k); const m = MK.find(x => 'lc_' + x.id === k); if (!m) return 'You can\'t make that.'; if (m.fire && !TL.nearFire()) return 'Glass wants a fire. Build a campfire first.'; if (!can(m.need)) return 'You haven\'t enough for that.';
+    for (const id in m.need) takeItem(id, m.need[id]); addItem(m.id, 1); try { PROGX.skillXP('smith', 5); } catch (_) {} try { sfxNote(); } catch (_) {} return `You made ${/^[AEIOU]/.test(XITEMS[m.id].name) ? 'an' : 'a'} <b>${XITEMS[m.id].name}</b>.`; };
+
+  // ---------- what the charms do ----------
+  if (typeof hurtPlayer === 'function') { const _hp = hurtPlayer; hurtPlayer = function (dmg, from) { if (dmg > 0 && has('cr_ward')) dmg = Math.max(1, Math.round(dmg * 0.92)); return _hp.call(this, dmg, from); }; }
+  if (typeof gainGold === 'function') { const _gg = gainGold; gainGold = function (n) { if (n > 0 && has('cr_luck') && !(typeof DLG !== 'undefined' && DLG.open)) n = Math.round(n * 1.1); return _gg.apply(this, [n, ...[].slice.call(arguments, 1)]); }; }
+
+  // ---------- the lantern at your belt ----------
+  const K = window.CLASSX && CLASSX.K, LP = { pos: new V3(), dead: false }; let lit = null, lt = 0;
+  const LANT = new THREE.Group(); { const I = toon(0x2a2a2a, G_METAL); mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.16, 6), new THREE.MeshBasicMaterial({ color: 0xffd080, toneMapped: false }), LANT, [0, 0, 0]); mesh(new THREE.CylinderGeometry(0.08, 0.075, 0.03, 6), I, LANT, [0, 0.095, 0]); mesh(new THREE.CylinderGeometry(0.075, 0.08, 0.03, 6), I, LANT, [0, -0.095, 0]); mesh(new THREE.TorusGeometry(0.04, 0.008, 4, 8), I, LANT, [0, 0.14, 0]); LANT.visible = false; LANT.traverse(o => { o.userData.noOutline = true; }); scene.add(LANT); }
+  const dark = () => { if (!window.DAYN) return false; const h = DAYN.hour(); return h >= 19.5 || h < 5.5; };
+  LND.ticks.push(dt => { try {
+    const want = has('cr_lantern') && K && K.light && AREA && (AREA.name === 'city' || AREA.name === 'cave' || /dng|crypt|cata|grotto/.test(AREA.name || '')) && (AREA.name !== 'city' || dark());
+    if (want) { LP.pos.set(PL.pos.x + Math.sin(PL.yaw + 1.2) * 0.35, (W.root ? W.root.position.y : 0) + 1.0, PL.pos.z + Math.cos(PL.yaw + 1.2) * 0.35); if ((lt -= dt) <= 0 || !lit || lit.fol !== LP) { lt = 0.8; lit = K.light(LP.pos, 0xffc070, 1.7, 11, 1.2, LP); } try { const hp = W.hips.getWorldPosition(new V3()); LANT.position.set(hp.x + Math.sin(PL.yaw + 1.6) * 0.24, hp.y - 0.12, hp.z + Math.cos(PL.yaw + 1.6) * 0.24); LANT.rotation.set(Math.sin(performance.now() / 300) * 0.15, 0, 0); LANT.visible = !(window.SAIL && (SAIL.fish.on || (COAST.row && COAST.row.b))); } catch (_) {} }
+    else { LANT.visible = false; if (lit && lit.fol === LP) { lit.fol = null; lit.dur = 0.3; lit = null; } }
+  } catch (e) { if (!LC.err) { LC.err = e; console.error('land_craft', e); } } });
+
+  // the Four Winds wagon carries a little skyglass too, and the fishwives buy the new fish
+  setTimeout(() => { try { for (const c of (window.CARAVAN ? CARAVAN.CARS : [])) if (c.trader && c.trader.stock && /Fourwinds/.test(c.trader.name || '') && !c.trader.stock.some(s => s.id === 'dz_glass')) c.trader.stock.push({ id: 'dz_glass', price: 14, qty: 4, max: 4 });
+    const nan = NPCS.find(n => n.key === 'nan'); if (nan) nan.buys = Object.assign({ fs_bass: 8, fs_tunny: 24, fs_frostcod: 10, fs_glasseel: 12 }, nan.buys || {});
+    const w = NPCS.find(n => n.key === 'sl_wenna'); if (w && w.shop && !w.shop.some(s => s.id === 'cr_lure')) w.shop.push({ id: 'cr_lure', price: 30 }); } catch (e) { console.error('land_craft shops', e); } }, 4500);
+} catch (e) { console.error('land_craft', e); } })();
+
+// ================= DANGER AT THE GATE: raiders and beasts come for Tidewick, Skarnholt, Zahramar and Seravel =================
+// Now and then one of the four new towns is attacked: Black Gull stragglers come up from the beach at Tidewick, a winter wolf-pack
+// down on Skarnholt, Dustveil riders and jackals on Zahramar, relic-thieves and ruin wolves on Seravel. A horn sounds, the townsfolk run
+// indoors, and the band marches up the road to the square. Break it and the town remembers (standing, gold, thanks). If no one stops
+// them they sack the place: smoke over the roofs for a couple of days, dearer prices while the town mends, and folk talking about it.
+// Raids happen while you are away too; you hear the news afterwards. Only towns you have been to are raided.
+// Handle: window.TOWNRAID { begin(id), RA(), hurt }
+(function () { try {
+  if (!window.TOWNLIFE || typeof RLM === 'undefined' || !RLM.spawnR) return;
+  const TL = window.TOWNLIFE, V3 = THREE.Vector3, gy = (x, z) => WH(x, z), pick = a => a[Math.floor(Math.random() * a.length)];
+  const TR = window.TOWNRAID = { t: 1100 + Math.random() * 500, hurt: {}, won: 0, lost: 0 };
+  // where each band comes from: out past the gate on the road in
+  const GATE = { tide: [-1080, 129], north: [-56, 942], sand: [296, -1262], emp: [1206, 20] };
+  const BAND = {
+    tide: { name: () => (RLM.bossDown && RLM.bossDown('marrek') ? 'Black Gull stragglers' : 'Black Gull raiders'), L: ['pirate', 'pirate', 'pirate', 'pirate', 'seacrab', 'seacrab'], lead: 'pirate', how: 'up from the beach', horn: 'The harbour bell is ringing! Gull raiders are coming up from the beach toward Tidewick!' },
+    north: { name: () => 'a winter wolf-pack', L: ['frostwolf', 'frostwolf', 'frostwolf', 'frostwolf', 'frostwolf'], lead: 'frostwolf', how: 'down off the snowfields', horn: 'A horn from the Skarnholt wall: a wolf-pack is coming down off the snow!' },
+    sand: { name: () => 'Dustveil riders', L: ['dustveil', 'dustveil', 'dustveil', 'sandjackal', 'sandjackal', 'sandjackal'], lead: 'dustveil', how: 'in off the dunes', horn: 'Drums at the Zahramar gate! Dustveil raiders are coming in off the dunes!' },
+    emp: { name: () => 'relic-thieves and their wolves', L: ['relicthief', 'relicthief', 'relicthief', 'ruinwolf', 'ruinwolf'], lead: 'relicthief', how: 'down the arena road', horn: 'The bell of Seravel! Relic-thieves are coming down the arena road with their wolves!' },
+  };
+  const NEWS = {
+    won: { tide: ['Did you see them run? Back into the sea with them!', 'The Gulls will think twice now.', 'I had my gutting knife ready. Not that I needed it, thanks to you know who.'], north: ['Wolf for supper, and wolf-skins for the winter.', 'The pack will not come back this year.', 'They sang about the fight already. Badly.'], sand: ['The Dustveils fled into the dunes like a dropped scarf.', 'Not one cart lost. Not one!', 'My son watched from the roof. He talks of nothing else.'], emp: ['The thieves left their crowbars behind. We have hung them on the forum wall.', 'Ruin wolves in the street! And out again, quick as you like.', 'The old gods still look after Seravel. Or somebody does.'] },
+    lost: { tide: ['They took the salt and the rope and half the smokehouse.', 'Where was everybody? Where was anybody?', 'We will mend. Tidewick always mends.'], north: ['The goats. They got the goats.', 'Three doors broken and the mead-hall stores gone.', 'We will be cold and hungry a while. We have been both before.'], sand: ['They emptied the water jars. The water jars!', 'Two stalls burned. Everything costs more while we rebuild.', 'The Dustveils will be back. They always come back.'], emp: ['They broke into the temple. The temple!', 'Smoke over the forum again, like the old days.', 'Prices are up. Everything is up but our spirits.'] },
+  };
+  const chron = t => { try { const C = MINDS.C; (C.log || (C.log = [])).unshift({ d: C.day, txt: t, kind: 'raid' }); if (C.log.length > 80) C.log.pop(); } catch (_) {} };
+  let RA = null; TR.RA = () => RA;
+  const town = id => TL.T.find(T => T.id === id);
+  const dist = (x, z) => AREA.name === 'city' ? Math.hypot(PL.pos.x - x, PL.pos.z - z) : 1e9;
+  function remove(e) { const L = ENEMIES.city, i = L.indexOf(e); if (i >= 0) L.splice(i, 1); if (e.g && e.g.parent) e.g.parent.remove(e.g); if (e.bar) { try { e.bar.remove(); } catch (_) {} e.bar = null; } if (e.lbl) { try { e.lbl.remove(); } catch (_) {} e.lbl = null; } }
+
+  function begin(id) {
+    const T = town(id); if (!T || RA) return null; const B = BAND[id], G = GATE[id], cx = T.sq[0], cz = T.sq[1];
+    const ux = G[0] - cx, uz = G[1] - cz, l = Math.hypot(ux, uz) || 1, sx = G[0] + ux / l * 70, sz = G[1] + uz / l * 70;
+    const path = [[sx, sz], [G[0] + ux / l * 25, G[1] + uz / l * 25], G, [(G[0] + cx) / 2, (G[1] + cz) / 2], [cx, cz]];
+    const near = dist(cx, cz) < 420, foes = [];
+    if (near) B.L.forEach((k, i) => { const a = i * 2.3, r = i ? 1.8 + (i % 3) : 0, x = sx + Math.cos(a) * r, z = sz + Math.sin(a) * r; try { const e = RLM.spawnR(k, x, z, { temp: true, respawn: 0 }); e.raid = e.townRaid = true; e.respawn = 0; e.march = { pts: path, i: 1, spd: 3.4 }; e.g.position.y = gy(x, z); if (i === 0) { e.capt = true; e.name = (e.name || 'Raider') + ', band leader'; if (e.maxHp < 200) { e.maxHp = e.hp = Math.round(e.maxHp * 1.8); e.g.scale.multiplyScalar(1.08); } } foes.push(e); } catch (err) { console.error('town raid spawn', err); } });
+    RA = { id, T, B, path, foes, phase: 'march', t: 0, sack: 0, near, far: !near };
+    T.raid = true; for (const n of T.P) { if (!n.tl.sp0) n.tl.sp0 = n.speed; }
+    if (near) { toast('⚔ ' + B.horn); try { sfxNote(); } catch (_) {} } else if (T.on) toast(`Word on the road: ${B.name()} are marching on ${T.name}.`);
+    chron(`${B.name()[0].toUpperCase() + B.name().slice(1)} marched on ${T.name}, ${B.how}.`);
+    return RA;
+  }
+  TR.begin = id => begin(id);
+  function end(how) { const T = RA.T, B = RA.B; T.raid = false; for (const n of T.P) if (n.tl.sp0) n.speed = n.tl.sp0;
+    if (how === 'won') { TR.won++; const g = 25 + RA.foes.length * 8, mine = RA.near && dist(T.sq[0], T.sq[1]) < 260;
+      if (mine) { gainGold(g); toast(`The raid on ${T.name} is broken! The town sends ${g} gold with its thanks.`); if (window.STANDING) STANDING.gain(T.id, 12, 'you drove off the raiders'); chron(`You broke the raid on ${T.name}.`); }
+      else { toast(`News from ${T.name}: the town drove off ${B.name()} on its own.`); chron(`${T.name} drove off ${B.name()} without you.`); }
+      T.news = { d: TL.d, L: NEWS.won[T.id] }; }
+    else { TR.lost++; TR.hurt[T.id] = { d: TL.d, until: TL.d + 2 }; T.news = { d: TL.d, L: NEWS.lost[T.id] };
+      toast(`${T.name} has been sacked by ${B.name()}. Smoke over the roofs, and everything will cost more there while they mend.`); chron(`${B.name()[0].toUpperCase() + B.name().slice(1)} sacked ${T.name}.`);
+      if (RA.near && window.STANDING && dist(T.sq[0], T.sq[1]) < 150) STANDING.gain(T.id, -3, 'you stood by while they burned'); }
+    for (const e of RA.foes) e.march = null; RA.phase = 'leave'; RA.t = 0; RA.how = how; }
+
+  // ---------- every frame ----------
+  let hudT = 0, scT = 0;
+  const HUD = document.createElement('div'); HUD.style.cssText = 'position:fixed;right:14px;top:290px;z-index:7;pointer-events:none;font:12px Georgia,serif;color:#ffb0a0;text-shadow:0 1px 2px #000;display:none;text-align:right;background:rgba(30,8,6,.6);border:1px solid #7a2a1a;border-radius:6px;padding:4px 10px;max-width:300px'; document.body.appendChild(HUD);
+  const _wt = worldTick;
+  worldTick = function (dt) { _wt(dt); try { tick(dt); } catch (e) { if (!TR.err) { TR.err = e; console.error('town_raids', e); } } };
+  function tick(dt) {
+    if (!RA) { if ((window.COOP && COOP.guest) || DLG.open || (window.MENUS && MENUS.on)) return; TR.t -= dt; if (TR.t > 0) return; TR.t = 900 + Math.random() * 900;
+      if (window.RAIDX && RAIDX.RA && RAIDX.RA()) return; const can = TL.T.filter(T => T.on && T.P.length && !TR.hurt[T.id]); if (!can.length) return;
+      // a town near you is likelier to be the one
+      const near = can.filter(T => dist(T.c[0], T.c[1]) < 420); begin((near.length && Math.random() < 0.7 ? pick(near) : pick(can)).id); return; }
+    RA.t += dt; const T = RA.T, alive = RA.foes.filter(e => !e.dead);
+    if (RA.far) { // nobody to see it: the town's own folk and walls decide it
+      if (RA.phase !== 'leave' && RA.t > 150) { RA.foes = []; end(Math.random() < 0.55 ? 'won' : 'lost'); } else if (RA.phase === 'leave') { RA = null; } return; }
+    for (const e of alive) { const P = e.g.position, far = dist(P.x, P.z) > 105; if (far && e.march) { const m = RLM.marchStep(e, P, dt); if (m) { P.x += m[1] * m[0] * dt; P.z += m[2] * m[0] * dt; P.y = gy(P.x, P.z); e.g.rotation.y = Math.atan2(m[1], m[2]); } } }
+    if (RA.phase === 'march') { if (!alive.length) end('won');
+      else { const lead = alive.find(e => e.capt) || alive[0], d = Math.hypot(lead.g.position.x - T.sq[0], lead.g.position.z - T.sq[1]); if (d < 12 || alive.every(e => !e.march && !e.aggro) || RA.t > 300) { RA.phase = 'sack'; RA.t = 0; toast(`${RA.B.name()[0].toUpperCase() + RA.B.name().slice(1)} are in ${T.name}! They are breaking down doors.`); } } }
+    else if (RA.phase === 'sack') { if (!alive.length) end('won'); else { RA.sack += dt; if (Math.random() < dt * 3) puff(T, 0xff6a20); if (!alive.some(e => e.aggro) && RA.sack > 40) end('lost'); } }
+    else if (RA.phase === 'leave') { for (const e of alive) if (!e.march && !e.aggro) e.march = { pts: RA.path.slice().reverse(), i: 1, spd: 2.8 };
+      if (RA.t > 20) for (const e of RA.foes.slice()) { if (e.dead ? RA.t > 30 : dist(e.g.position.x, e.g.position.z) > 90) { remove(e); RA.foes.splice(RA.foes.indexOf(e), 1); } }
+      if (!RA.foes.length || RA.t > 400) { for (const e of RA.foes) remove(e); RA = null; } }
+    // the warning line
+    if ((hudT -= dt) <= 0) { hudT = 0.4; if (!RA || RA.phase === 'leave' || RA.far) HUD.style.display = 'none'; else { const a = RA.foes.filter(e => !e.dead), lead = a.find(e => e.capt) || a[0]; if (!lead) HUD.style.display = 'none'; else { const d = Math.round(dist(lead.g.position.x, lead.g.position.z)); HUD.innerHTML = `⚔ ${RA.phase === 'sack' ? 'Sacking' : 'Raid on'} <b>${T.name}</b> · ${a.length} left${d < 1e8 ? ` · ${d} paces` : ''}`; HUD.style.display = (window.MENUS && MENUS.on) ? 'none' : 'block'; } } }
+  }
+  function puff(T, col) { const L = T.shops && T.shops.length ? pick(T.shops) : null, x = L ? L.x : T.sq[0], z = L ? L.z : T.sq[1]; try { RLM.puff(new V3(x + (Math.random() - 0.5) * 4, gy(x, z) + 2 + Math.random() * 2.5, z + (Math.random() - 0.5) * 4), Math.random() < 0.4 ? col : 0x3a3634, 3, 1.3, 1.6, 2.2, 2.2); } catch (_) {} }
+  // smoke over a sacked town for a couple of days
+  LND.ticks.push(dt => { if ((scT -= dt) > 0) return; scT = 0.3; for (const id in TR.hurt) { const H = TR.hurt[id]; if (TL.d > H.until) { delete TR.hurt[id]; continue; } const T = town(id); if (T && dist(T.c[0], T.c[1]) < 200) puff(T, 0xff7a30); } });
+  // a sacked town charges more while it mends
+  const _shop = shopNode;
+  shopNode = function (n, msg) { const T = window.STANDING ? STANDING.townOfNpc(n) : null; if (!T || !TR.hurt[T.id] || !n || !n.shop) return _shop.apply(this, arguments);
+    const sv = n.shop; n.shop = sv.map(s => Object.assign({}, s, { price: Math.max(1, Math.ceil(s.price * 1.25)) })); try { const node = _shop.apply(this, arguments); if (node && node.text) node.text += ' <span class="dg">· prices are up since the raid</span>'; return node; } finally { n.shop = sv; } };
+  // the raid on the minimap: a red arrow to its leader
+  const _dm = drawMini;
+  drawMini = function () { _dm(); try { if (!RA || RA.far || AREA.name !== 'city' || RA.phase === 'leave') return; const a = RA.foes.filter(e => !e.dead), lead = a.find(e => e.capt) || a[0]; if (!lead) return;
+    const M = worldMapCanvas(), Wd = miniCv.width, Zm = 1.15, cf = camera.getWorldDirection(new V3()), phi = -Math.PI / 2 - Math.atan2(-cf.z, -cf.x), dx = (PL.pos.x - lead.g.position.x) * M.S * Zm, dy = (PL.pos.z - lead.g.position.z) * M.S * Zm, c = Math.cos(phi), s = Math.sin(phi), sx = dx * c - dy * s, sy = dx * s + dy * c, Rr = Wd / 2 - 16, L = Math.hypot(sx, sy);
+    mg.save(); mg.translate(Wd / 2, Wd / 2); mg.fillStyle = '#ff3a1a'; mg.strokeStyle = '#1a0604'; mg.lineWidth = 3;
+    if (L < Rr) { mg.translate(sx, sy); mg.beginPath(); for (let i = 0; i < 8; i++) { const an = i / 8 * 6.283, r = i % 2 ? 6 : 13; mg.lineTo(Math.cos(an) * r, Math.sin(an) * r); } mg.closePath(); mg.fill(); mg.stroke(); }
+    else { mg.rotate(Math.atan2(sy, sx)); mg.translate(Rr, 0); mg.beginPath(); mg.moveTo(14, 0); mg.lineTo(-10, -12); mg.lineTo(-4, 0); mg.lineTo(-10, 12); mg.closePath(); mg.fill(); mg.stroke(); }
+    mg.restore(); } catch (_) {} };
+  // saving: only the damage and the clock; a raid in progress is not kept
+  setTimeout(() => { const _s = MINDS.save, _l = MINDS.load;
+    MINDS.save = function () { const o = _s.apply(this, arguments); try { if (o && typeof o === 'object') o.townraid = { t: TR.t, hurt: TR.hurt, won: TR.won, lost: TR.lost }; } catch (_) {} return o; };
+    MINDS.load = function (S) { const r = _l.apply(this, arguments); try { const s = S && S.townraid; if (s) { TR.t = s.t || TR.t; TR.hurt = s.hurt || {}; TR.won = s.won || 0; TR.lost = s.lost || 0; } } catch (_) {} return r; }; }, 0);
+} catch (e) { console.error('town_raids', e); } })();
+
+// ================= THE YEAR IN THE NEW LANDS: what each season means in Tidewick, Skarnholt, Zahramar and Seravel =================
+// * Skarnholt: snow lies deep in winter and thins in the short summer thaw (rain, not snow, falls then). In winter its folk leave work at
+//   four and crowd round the hall fire. Amber is dear in winter and cheap in the spring thaw.
+// * Seravel: the vines bud in spring, swell green in summer, hang purple in autumn when the whole town turns out for the grape harvest
+//   (wine is cheap then), and stand bare in winter.
+// * Zahramar: once the river runs again, the spring rains up-river lift the canal and green the flood fields along its banks; the water-
+//   carriers work the fields instead. Summer is the date harvest.
+// * Tidewick: the sea runs high in winter and in storms, and the ferry waits out the worst of it. Summer shoals make fishing quick and salt
+//   fish cheap; winter brings the frost cod.
+// The Four Winds wagon's prices follow all of this. Handle: window.LANDSEASON { k(home), fields }
+(function () { try {
+  if (!window.SEASON || !window.TOWNLIFE) return;
+  const SN = window.SEASON, TL = window.TOWNLIFE, PI = Math.PI, gy = (x, z) => WH(x, z);
+  const LS = window.LANDSEASON = { shown: {} };
+  const F = () => LND.st.r;
+  // the price of each land's good, by season (spring, summer, autumn, winter)
+  const K = { emp: [1, 1, 0.65, 1.25], sand: [1, 0.7, 1, 1.1], north: [0.8, 1, 1, 1.35], tide: [1, 0.75, 1, 1.25] };
+  LS.k = home => (K[home] || [1, 1, 1, 1])[SN.idx()];
+  TL.seasonK = LS.k;
+
+  // ---------- Seravel's vines ----------
+  let vineS = -1;
+  function vines() { const T = TL.T.find(t => t.id === 'emp'), V = T && T.vine; if (!V || !V.g) return; const s = SN.idx(); if (s === vineS) return; vineS = s;
+    if (!V.base) V.base = V.LEAF.map(m => m.color.clone());
+    const tint = [[0.75, 1.15, 0.7], [1, 1, 1], [2.1, 1.2, 0.35], [1, 1, 1]][s];
+    V.LEAF.forEach((m, i) => { m.color.copy(V.base[i]); m.color.r *= tint[0]; m.color.g *= tint[1]; m.color.b *= tint[2]; });
+    V.GRAPE.color.setHex(s === 1 ? 0x7a9a40 : 0x4a2848);
+    V.g.traverse(o => { if (o.userData.vgrape) o.visible = s === 1 || s === 2; if (o.userData.vleaf) { o.visible = s !== 3; o.scale.setScalar(s === 0 ? 0.6 : 1); } }); }
+
+  // ---------- Zahramar's flood fields ----------
+  function fields(T) {
+    if (T.fields !== undefined) return T.fields; T.fields = null; const CX = 308.75, cells = [], occ = (x, z) => { for (const c of CITY_COLL) { if (c.box) { if (x > c.box[0] - 1 && x < c.box[1] + 1 && z > c.box[2] - 1 && z < c.box[3] + 1) return true; } else if (Math.abs(c.x - x) < c.r + 1.2 && Math.hypot(c.x - x, c.z - z) < c.r + 1.2) return true; } return false; };
+    const bank = gy(CX + 5.5, -1338);
+    for (let z = -1392; z <= -1288; z += 2) for (const s of [1, -1]) for (let d = 6; d <= 20; d += 2) { const x = CX + s * d, h = gy(x, z); if (Math.abs(h - bank) > 1.4 || occ(x, z)) continue; const sl = Math.abs(gy(x + 1, z) - gy(x - 1, z)) + Math.abs(gy(x, z + 1) - gy(x, z - 1)); if (sl > 0.5) continue; cells.push([x, z, h]); }
+    if (cells.length < 12) return null; const L = cells.slice(0, 220), g = new THREE.Group(); CITY.add(g);
+    const soil = new THREE.InstancedMesh(new THREE.BoxGeometry(1.95, 0.06, 1.95), toon(0x3a2a1a, G_CLOTH), L.length), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S1 = new THREE.Vector3(1, 1, 1);
+    L.forEach(([x, z, h], i) => { soil.setMatrixAt(i, M.compose(new THREE.Vector3(x, h + 0.03, z), Q, S1)); }); soil.receiveShadow = true; soil.userData.noOutline = true; g.add(soil);
+    const N = L.length * 6, shootG = new THREE.ConeGeometry(0.06, 0.5, 4); shootG.translate(0, 0.25, 0); const SM = toon(0x6a9a3a, G_CLOTH), sh = new THREE.InstancedMesh(shootG, SM, N); let k = 0; const r = mulberry32(5150);
+    for (const [x, z, h] of L) for (let j = 0; j < 6; j++) { const px = x + (j % 3 - 1) * 0.6 + (r() - 0.5) * 0.2, pz = z + (j < 3 ? -0.45 : 0.45) + (r() - 0.5) * 0.2; sh.setMatrixAt(k++, M.compose(new THREE.Vector3(px, h + 0.05, pz), Q.setFromEuler(new THREE.Euler((r() - 0.5) * 0.3, r() * 6, (r() - 0.5) * 0.3)), new THREE.Vector3(1, 0.7 + r() * 0.6, 1))); }
+    sh.userData.noOutline = true; sh.castShadow = false; g.add(sh); g.visible = false;
+    T.fields = { g, sh, SM, L, spot: i => { const c = L[(i * 37) % L.length]; return [c[0] + 0.6, c[1], c[0] > CX ? -PI / 2 : PI / 2]; } };
+    return T.fields; }
+  let fieldS = -2;
+  function desertTick() { const T = TL.T.find(t => t.id === 'sand'); if (!T || !T.on || !window.DESERTX) return; const s = SN.idx(), river = !!F().dz_river || !!F().f_sand;
+    const Fd = river ? fields(T) : null, key = river ? s : -1;
+    if (key !== fieldS) { fieldS = key; if (Fd) { Fd.g.visible = river && (s === 0 || s === 1); Fd.SM.color.setHex(s === 0 ? 0x6a9a3a : 0xc8a848); Fd.sh.visible = s === 0 || s === 1; }
+      try { DESERTX.water(); const c = DESERTX.canal && DESERTX.canal(); if (c && river && s === 0) c.position.y = DESERT.y - 0.2; } catch (_) {} } }
+
+  // ---------- the sea at Tidewick ----------
+  function seaTick() { if (!window.COAST || !COAST.sea) return; const w = window.WEATHER ? WEATHER.k : {}, s = SN.idx(), amp = 1 + (s === 3 ? 0.7 : s === 2 ? 0.25 : 0) + 1.6 * (w.storm || 0) + 0.3 * (w.rain || 0);
+    const u = COAST.sea.u.uAmp; if (u) u.value += (amp - u.value) * 0.1;
+    // the ferry waits out a storm at its stop
+    const FR = window.SAIL && SAIL.ferry; if (FR && FR.ready && (w.storm || 0) > 0.55 && FR.dwell > 0 && FR.dwell < 4) { FR.dwell = 4; if (!LS.stormSaid && AREA.name === 'city' && Math.hypot(PL.pos.x - FR.x, PL.pos.z - FR.z) < 40) { LS.stormSaid = true; toast('Old Brannoc: "Not in this. She stays tied up till the storm blows over."'); } } else if (!(w.storm > 0.55)) LS.stormSaid = false; }
+
+  // ---------- what each season means, said once when you are there ----------
+  const SAY = {
+    tide: ['Spring in Tidewick: the herring are running in the sound.', 'Summer in Tidewick: shoals in the sound. Fish bite quickly, and salt fish is cheap on the Four Winds wagon.', 'Autumn in Tidewick: the boats come in heavy before the storms.', 'Winter in Tidewick: the sea runs high and the ferry waits out the storms. The frost cod are biting.'],
+    north: ['Spring in Skarnholt: the snow thins, and amber washes out of the thaw. It is cheap now.', 'Summer in Skarnholt: the short thaw. Rain, not snow, for a few days.', 'Autumn in Skarnholt: the first snows are back on the roofs.', 'Deep winter in Skarnholt: snow to the knee, everyone in by the hall fire at four, and amber is dear.'],
+    sand: [() => F().dz_river || F().f_sand ? 'Spring in Zahramar: rain up-river. The canal runs high and the flood fields are green.' : 'Spring in Zahramar: there is rain up-river, but the riverbed is still dry.', 'Summer in Zahramar: the date harvest. Dates are cheap on the Four Winds wagon.', 'Autumn in Zahramar: the heat breaks at last.', 'Winter in Zahramar: cool nights, and stars to the ground.'],
+    emp: ['Spring in Seravel: the old vines are budding on the terraces.', 'Summer in Seravel: green grapes swelling on the vines.', 'Autumn in Seravel: the grape harvest! Half the town is out among the vines, and the new wine is cheap.', 'Winter in Seravel: the vines stand bare, and the wine is dear.'],
+  };
+  let sayT = 0;
+  function notice(dt) { if ((sayT -= dt) > 0) return; sayT = 2; if (!AREA || AREA.name !== 'city') return; const s = SN.idx(), yr = Math.floor(((MINDS.C.day - 1) / SN.len + SN.off) / 4);
+    for (const T of TL.T) { if (Math.hypot(PL.pos.x - T.c[0], PL.pos.z - T.c[1]) > 230) continue; const k = T.id + s + ':' + yr; if (LS.shown[k]) continue; LS.shown[k] = 1; const L = SAY[T.id][s]; toast(typeof L === 'function' ? L() : L); } }
+
+  let t1 = 0;
+  LND.ticks.push(dt => { try { seaTick(); notice(dt); if ((t1 -= dt) > 0) return; t1 = 1; vines(); desertTick(); } catch (e) { if (!LS.err) { LS.err = e; console.error('land_seasons', e); } } });
+  setTimeout(() => { const _s = MINDS.save, _l = MINDS.load;
+    MINDS.save = function () { const o = _s.apply(this, arguments); try { if (o && typeof o === 'object') o.landseason = { shown: LS.shown }; } catch (_) {} return o; };
+    MINDS.load = function (S) { const r = _l.apply(this, arguments); try { LS.shown = (S && S.landseason && S.landseason.shown) || {}; vineS = -1; fieldS = -2; } catch (_) {} return r; }; }, 0);
+} catch (e) { console.error('land_seasons', e); } })();
 // ================= LOOP =================
 preset('iron'); setEquip('cape', 'on'); townInit(); setArea('city', 'gate');
 const sDmg = document.getElementById('sDmg'), sHits = document.getElementById('sHits'), sDps = document.getElementById('sDps'), sBest = document.getElementById('sBest');
