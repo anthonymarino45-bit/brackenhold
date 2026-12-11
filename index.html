@@ -256,7 +256,7 @@ const OUTLINE = new THREE.ShaderMaterial({
   side: THREE.BackSide
 });
 function addOutlines(obj){
-  const list=[]; obj.traverse(o=>{ if(o.isMesh && !o.userData.noOutline && !o.userData.isOutline) list.push(o); });
+  const list=[]; obj.traverse(o=>{ if(o.isMesh && !o.userData.noOutline && !o.userData.isOutline && !o.children.some(c=>c.userData.isOutline)) list.push(o); });   // never a second outline on one mesh
   for(const m of list){ const o=m.isInstancedMesh?new THREE.InstancedMesh(m.geometry, OUTLINE, m.count):new THREE.Mesh(m.geometry, OUTLINE); if(m.isInstancedMesh){o.instanceMatrix=m.instanceMatrix;o.frustumCulled=false;} o.userData.isOutline=true; o.raycast=()=>{}; m.add(o); }
 }
 
@@ -2001,8 +2001,8 @@ var PROPS = (() => {
   // ---------- handing them out ----------
   function get(kind, v = 0) { const key = kind + '|' + v; if (GEO[key]) return GEO[key]; const b = bench(); K[kind](b, v); return GEO[key] = b.out(); }
   const addTo = (g, t, geo) => { const m = new THREE.Mesh(geo, MAT[t]); m.castShadow = t !== 'glass'; m.receiveShadow = true; m.userData.noOutline = m.userData.noBake = m.userData.keep = true; if (t === 'glass') m.renderOrder = 3; g.add(m); return m; };
-  const MADE = [], LOOSEK = {}; for (const k of ['crate', 'cask', 'sack', 'sackopen', 'basket', 'basketS', 'applebasket', 'rootbasket', 'eggbasket', 'breadbasket', 'herbbasket', 'pumpkin', 'cabbage', 'jug', 'pot']) LOOSEK[k] = 1;
-  function put(par, kind, p, ry = 0, s = 1, v = 0, tilt) { const g = new THREE.Group(); if (p) g.position.set(...p); g.rotation.set(tilt ? tilt[0] : 0, ry, tilt ? tilt[1] : 0, 'YXZ'); if (typeof s === 'number') g.scale.setScalar(s); else g.scale.set(...s); g.userData.noBake = true; if (par) par.add(g); if (LOOSEK[kind]) { g.userData.prop = kind; MADE.push(g); }   /* loose.js can pick these up */
+  const MADE = [], STALLS = [], LOOSEK = {}; for (const k of ['crate', 'cask', 'sack', 'sackopen', 'basket', 'basketS', 'applebasket', 'rootbasket', 'eggbasket', 'breadbasket', 'herbbasket', 'pumpkin', 'cabbage', 'jug', 'pot']) LOOSEK[k] = 1;
+  function put(par, kind, p, ry = 0, s = 1, v = 0, tilt) { const g = new THREE.Group(); if (p) g.position.set(...p); g.rotation.set(tilt ? tilt[0] : 0, ry, tilt ? tilt[1] : 0, 'YXZ'); if (typeof s === 'number') g.scale.setScalar(s); else g.scale.set(...s); g.userData.noBake = true; if (par) par.add(g); if (LOOSEK[kind]) { g.userData.prop = kind; MADE.push(g); } if (kind === 'stallbox') STALLS.push(g);   /* loose.js can pick these up */
     const fill = () => { const G = get(kind, v); for (const t in G) addTo(g, t, G[t]); };
     if (NEARBY.ready || GEO[kind + '|' + v]) { fill(); return g; }
     // while the world is being built, a thing nobody has carved yet waits: out of doors until the hero is near, indoors until the room is first seen
@@ -2026,7 +2026,7 @@ var PROPS = (() => {
   const TRI = new THREE.PlaneGeometry(0.001, 0.001), TRIM = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
   function lazy(par, fn) { const m = new THREE.Mesh(TRI, TRIM); m.frustumCulled = false; m.userData.keep = m.userData.noBake = m.userData.noOutline = m.userData.noGhost = true; m.raycast = () => {}; let done = false; m.onBeforeRender = () => { if (done) return; done = true; setTimeout(() => { par.remove(m); try { fn(par); } catch (e) { console.error('props', e); } }, 0); }; par.add(m); return m; }
   const dice = s => { s = (s * 1e6 | 0) || 1; return () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
-  return window.PROPS = { _: { rbox, turn, tube, ring, cyl, ball, rot, shape, orient, mix, hash, nz, fb, hexmix, C, spl }, K, MAT, get, put, batch, spread, shelf, lazy, dice, made: MADE };
+  return window.PROPS = { _: { rbox, turn, tube, ring, cyl, ball, rot, shape, orient, mix, hash, nz, fb, hexmix, C, spl }, K, MAT, get, put, batch, spread, shelf, lazy, dice, made: MADE, stalls: STALLS };
 })();
 // ================= FURNITURE: tables, benches, stools, chairs, beds, cupboards, shelves and counters, joined the way a joiner would =================
 // More models for PROPS. The variant is a list of sizes: PROPS.put(g, 'table', null, 0, 1, [w, d, seed]). Grain always runs the long way of each board.
@@ -2378,7 +2378,7 @@ function win(g, x, y, z, flowers, smFix) {
   if (flowers) { mesh(G_FB, M.wood, g, [x, y - 0.7, z + 0.16]); for (let i = 0; i < 5; i++) mesh(SPH_LO, pick(CM.flower), g, [x - 0.38 + i * 0.19, y - 0.54, z + 0.17], 0.07 + R() * 0.03, null, true); }
 }
 function winSide(g, x, y, sx, sm) { const s = grp(g, [x, 0, 0]); s.rotation.y = sx * Math.PI / 2; win(s, 0, y, 0, false, sm); }
-function signBoard(g, x, y, z, kind) { const b = grp(g, [x, y, z]); mesh(new THREE.BoxGeometry(0.07, 0.07, 1.15), M.ironDark, b, [0, 0, 0.55]); mesh(new THREE.BoxGeometry(0.05, 0.3, 0.05), M.ironDark, b, [0, -0.15, 0.95], null, null, true); mesh(new THREE.BoxGeometry(0.07, 0.78, 0.9), SIGNS[kind], b, [0, -0.62, 0.72]); }
+function signBoard(g, x, y, z, kind) { const b = grp(g, [x, y, z]); mesh(new THREE.BoxGeometry(0.07, 0.07, 1.15), M.ironDark, b, [0, 0, 0.55]); const sw = grp(b, [0, 0, 0.72]); sw.userData.noBake = true; mesh(new THREE.BoxGeometry(0.05, 0.3, 0.05), M.ironDark, sw, [0, -0.15, 0.23], null, null, true); mesh(new THREE.BoxGeometry(0.07, 0.78, 0.9), SIGNS[kind], sw, [0, -0.62, 0]); (window.SIGNBOARDS || (window.SIGNBOARDS = [])).push(sw); }   /* the board hangs from a pivot so it can swing (mayhem.js) */
 const BUILDINGS = [];
 function house(x, z, w, d, floors, rot, o = {}) {
   // some houses have gone up another storey since; the extra floor draws nothing from R(), so the town's layout stays put
@@ -7325,7 +7325,7 @@ const CARAVAN = (function () {
     for (let j = 0; j <= nZ; j++) { const zt = z0 + (z1 - z0) * j / nZ;
       for (let i = 0; i <= nU; i++) { const u = i / nU, [x0, y0, s] = prof(u); const hgt = Math.max(0, y0 - yb);
         // ends flare out with height, like a prairie wagon's bonnet
-        const flare = o.flare * hgt; let z = zt < 0 ? zt - flare * cl01((bows[0] + 0.3 - zt) / 0.6) : zt + flare * cl01((zt - bows[bows.length - 1] + 0.3) / 0.6);
+        const flare = o.flare * hgt; let z = zt < 0 ? zt - flare * cl01((bows[0] + 0.3 - zt) / 0.6) : zt + (o.flareF ?? o.flare) * hgt * cl01((zt - bows[bows.length - 1] + 0.3) / 0.6);
         let k = 1; for (let b = 0; b < bows.length - 1; b++) if (zt > bows[b] && zt < bows[b + 1]) { const q = (zt - bows[b]) / (bows[b + 1] - bows[b]); k -= 0.03 * Math.pow(Math.sin(PI * q), 2) * cl01(hgt / 0.3); }
         const endD = Math.min(zt - z0, z1 - zt); if (endD < o.over) { const q = 1 - endD / o.over; k -= 0.07 * q * q * cl01(hgt / 0.4); k += 0.012 * Math.sin(u * 46) * q; }
         const cy = yb; P.push(x0 * k, cy + (y0 - cy) * (0.985 + 0.015 * k), z); UV.push(s / 0.9, zt / 0.9); } }
@@ -7370,10 +7370,10 @@ const CARAVAN = (function () {
       const fb = grp(bed, [0, FLOOR + SIDE - 0.36, BZ1 + 0.24]); fb.rotation.x = -0.42; mesh(sbx(BW * 2 + 0.04, 0.04, 0.52, 0.9), W_M.plank, fb, [0, 0, 0]); for (const s of [-1, 1]) mesh(new THREE.BoxGeometry(0.03, 0.03, 0.5), W_M.iron, bed, [s * (BW - 0.04), FLOOR + SIDE - 0.42, BZ1 + 0.16], null, [0.55, 0, 0]);
       if (o.type === 'merchant' || rnd() < 0.5) { mesh(SPH, BLAN, b, [-0.05, SEAT_Y + 0.02, 0.02], [0.5, 0.03, 0.18]); } }
     // hoops and the canvas
-    const wall = o.type === 'merchant' ? 0.32 : o.type === 'coach' ? 0.4 : 0.26, bows = [BZ0 + 0.18, -0.95, 0.05, 1.05].concat([SEAT_Z - 0.25]), tilt = 0.32;
-    bows.forEach((z, i) => mesh(bowGeo(z, wall, i === 0 ? -tilt : i === bows.length - 1 ? tilt : 0), W_M.wood, bed));
+    const wall = o.type === 'merchant' ? 0.32 : o.type === 'coach' ? 0.4 : 0.26, bows = [BZ0 + 0.18, -0.78, 0.08, SEAT_Z - 0.58], tilt = 0.32, tiltF = 0.06;   /* the front hoop stands clear of the driver's head */
+    bows.forEach((z, i) => mesh(bowGeo(z, wall, i === 0 ? -tilt : i === bows.length - 1 ? tiltF : 0), W_M.wood, bed));
     const covM = std({ map: CLOTH, normalMap: CLOTH_N, normalScale: new THREE.Vector2(0.4, 0.4), color: new THREE.Color(o.cloth || [0xf2ead8, 0xe8dcc0, 0xd8ccb0, 0xe0d4bc][Math.floor(rnd() * 4)]), roughness: 0.95, side: DS });
-    const cov = mesh(coverGeo({ bows, over: 0.14, flare: tilt, wall }), covM, bed, [0, 0, 0], null, null, true); cov.userData.keep = true; W.cover = cov; W.covM = covM;
+    const cov = mesh(coverGeo({ bows, over: 0.14, flare: tilt, flareF: tiltF, wall }), covM, bed, [0, 0, 0], null, null, true); cov.userData.keep = true; W.cover = cov; W.covM = covM;
     // ropes lashing the cover to the side rails
     for (const s of [-1, 1]) for (let k = 0; k < 7; k++) { const z = BZ0 + 0.3 + k * (L - 0.6) / 6; mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 4), W_M.rope, bed, [s * (BW + 0.03), FLOOR + SIDE - 0.05, z], null, [0, 0, s * 0.25]); }
     // the fore-carriage: axle, sand board, lower bolster, hounds, and the pole or shafts mount; it yaws on the king pin and rocks on the axle
@@ -7396,7 +7396,7 @@ const CARAVAN = (function () {
     { const bk = grp(bed, [0.25, RR - 0.3, -WB / 2 - 0.12]); mesh(new THREE.CylinderGeometry(0.11, 0.09, 0.2, 10), W_M.dark, bk); mesh(new THREE.TorusGeometry(0.1, 0.008, 4, 10, PI), W_M.iron, bk, [0, 0.1, 0]); }
     if (o.type !== 'merchant') { const tb = grp(bed, [-(BW + 0.16), FLOOR - 0.2, 0.55]); mesh(sbx(0.22, 0.24, 0.8, 0.6), W_M.plank, tb); mesh(new THREE.BoxGeometry(0.24, 0.03, 0.82), W_M.iron, tb, [0, 0.12, 0]); }
     // lantern on an iron arm at the front left hoop
-    { const arm = grp(bed, [BW + 0.04, FLOOR + SIDE + wall + 0.05, SEAT_Z - 0.2]); mesh(new THREE.BoxGeometry(0.22, 0.02, 0.02), W_M.iron, arm, [0.11, 0, 0]); const piv = grp(arm, [0.22, 0, 0]); const lt = grp(piv, [0, -0.05, 0]);
+    { const arm = grp(bed, [BW + 0.04, FLOOR + SIDE + wall + 0.05, SEAT_Z - 0.55]); mesh(new THREE.BoxGeometry(0.22, 0.02, 0.02), W_M.iron, arm, [0.11, 0, 0]); const piv = grp(arm, [0.22, 0, 0]); const lt = grp(piv, [0, -0.05, 0]);
       mesh(new THREE.TorusGeometry(0.025, 0.005, 4, 10), W_M.iron, lt, [0, 0.0, 0]); mesh(new THREE.ConeGeometry(0.07, 0.07, 4), W_M.iron, lt, [0, -0.06, 0], null, [0, PI / 4, 0]); mesh(new THREE.BoxGeometry(0.1, 0.13, 0.1), std({ color: 0xffd890, emissive: 0xffa040, emissiveIntensity: 0.55, transparent: true, opacity: 0.75, roughness: 0.2 }), lt, [0, -0.16, 0], null, null, true).userData.keep = true;
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) mesh(new THREE.BoxGeometry(0.012, 0.15, 0.012), W_M.iron, lt, [sx * 0.05, -0.16, sz * 0.05]); mesh(new THREE.BoxGeometry(0.12, 0.02, 0.12), W_M.iron, lt, [0, -0.235, 0]);
       const fl = mesh(new THREE.ConeGeometry(0.014, 0.04, 6), new THREE.MeshBasicMaterial({ color: 0xffc060 }), lt, [0, -0.17, 0], null, null, true); fl.userData.keep = true; fl.castShadow = false; W.lantern = piv; W.lanternV = 0; }
@@ -13401,6 +13401,7 @@ Fill target and detail with "" when not needed.`;
     ranger: { name: 'Ranger', hp: 112, hpL: 16, dmg: [9, 14], range: 13, cd: 1.35, armor: 0.12, kit: 'bow', kite: true, col: '#8ac86a' },
     mage: { name: 'Mage', hp: 96, hpL: 13, dmg: [14, 21], range: 13, cd: 1.9, armor: 0.06, kit: 'staff', kite: true, col: '#ff9a50' },
     cleric: { name: 'Cleric', hp: 132, hpL: 19, dmg: [8, 13], range: 1.15, cd: 1.3, armor: 0.2, kit: 'mace', heal: [20, 30], col: '#f0e08a' },
+    hellblade: { name: 'Hellblade', hp: 164, hpL: 23, dmg: [13, 20], range: 1.25, cd: 1.35, armor: 0.22, kit: 'cleaver', col: '#ff6a2a' },
     necro: { name: 'Necromancer', hp: 102, hpL: 14, dmg: [9, 14], range: 12, cd: 1.7, armor: 0.08, kit: 'necro', kite: true, minions: 2, col: '#b07ae0' },
   };
   const clsName = k => { const C = window.CLASSES; const alt = k === 'necro' ? 'necromancer' : k; try { const c = C && (C[alt] || C[k] || (Array.isArray(C) && C.find(x => x && (x.id === alt || x.id === k)))); if (c && c.name) return c.name; } catch (e) { } return CLS[k].name; };
@@ -13409,6 +13410,7 @@ Fill target and detail with "" when not needed.`;
     ranger: '<path d="M6 3c8 3 8 15 0 18M6 3v18M4 12h14M15 9l3 3-3 3"/>',
     mage: '<path d="M12 3c3 4 6 6 6 10a6 6 0 0 1-12 0c0-3 2-5 3-7 1 2 2 3 3 3 0-2-1-4 0-6z"/>',
     cleric: '<path d="M10 3h4v6h6v4h-6v8h-4v-8H4V9h6z"/>',
+    hellblade: '<path d="M7 20 9 8 8 3l5 2 2 6-3 9zM5 8C3 6 3 3 5 2M19 8c2-2 2-5 0-6"/>',
     necro: '<path d="M12 3a7 7 0 0 0-7 7c0 3 1 4 2 5v3h10v-3c1-1 2-2 2-5a7 7 0 0 0-7-7zM9 11h.01M15 11h.01M10 18v3M14 18v3"/>',
   };
   const icon = k => `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="${CLS[k].col}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>`;
@@ -13445,6 +13447,9 @@ Fill target and detail with "" when not needed.`;
     { first: 'Wynn', sur: 'Galloway', fem: true, cls: 'warrior', lv: 2, tr: { brave: 0.75, greed: 0.3, kind: 0.8, talk: 0.75, honor: 0.85 }, goal: 'kin', goalTxt: 'to find her sister Elin, last seen with a caravan on the Thornwood road before the Redcaps hit it',
       story: ['My sister drove a wagon for the salt-merchants. The Redcaps took the caravan in the spring. They found the wagon. Not her.', 'Someone at Redcap Hold knows where she went. I mean to ask them. Loudly.'], catch: 'Shields up!',
       look: { hair: 0xc9a464, hairStyle: 'braid', tabard: 0x3d6a3a, skin: 0xe8bf9e } },
+    { first: 'Kharoth', sur: 'Cinderhand', fem: false, cls: 'hellblade', lv: 5, tr: { brave: 0.9, greed: 0.4, kind: 0.45, talk: 0.35, honor: 0.8 }, goal: 'atonement', goalTxt: 'to stand against the Demon King he once marched for, and be counted among those who broke him',
+      story: ['I carried a torch in the Demon King\'s host for eleven years. I burned villages smaller than this one.', 'One night I put my blade through my own captain and walked out of the rift. The fire came with me. I mean to spend it on the right side this time.'], catch: 'Burn, then.',
+      look: { demon: true, skin: 0x8a2a20, hair: 0x140c0c, hairStyle: 'bald', horn: 0x1a1214, eye: 0xffd21a } },
   ];
 
   // ===================== MATERIALS + KIT MODELS =====================
@@ -13455,12 +13460,20 @@ Fill target and detail with "" when not needed.`;
     bowW: toon(0x6a4628), string: new THREE.MeshBasicMaterial({ color: 0xe6dcc0 }),
     fire: new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }),
     necroGem: new THREE.MeshBasicMaterial({ color: 0x9aff7a, transparent: true, opacity: 0.95, blending: THREE.AdditiveBlending, depthWrite: false }),
-    bone: toon(0xe6dcc0), leather: toon(0x5a3a22), cloth: toon(0x8a2a22),
+    bone: toon(0xe6dcc0), leather: toon(0x5a3a22), cloth: toon(0x8a2a22), rift: toon(0x2a2224, G_METAL), horn: toon(0x1a1214),
   };
   function kitSword(A, t) { const w = grp(A.B.fa[-1], [0, -0.33, 0.02]); const e = grp(w); e.rotation.z = Math.PI / 2;   // edge up and down
     mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.22, 6), MT.grip, e, [0, 0, 0.02], null, [Math.PI / 2, 0, 0]); mesh(SPH, t >= 2 ? MT.gold : MT.iron[0], e, [0, 0, -0.1], 0.03);
     mesh(new THREE.BoxGeometry(t >= 2 ? 0.22 : 0.17, 0.022, 0.035), t >= 2 ? MT.gold : MT.iron[Math.min(1, t)], e, [0, 0, 0.14]);
     mesh(new THREE.BoxGeometry(0.042, 0.013, 0.8 + t * 0.04), MT.iron[t], e, [0, 0, 0.55 + t * 0.02]); mesh(new THREE.ConeGeometry(0.03, 0.08, 4), MT.iron[t], e, [0, 0, 0.98 + t * 0.04], [1, 1, 0.3], [Math.PI / 2, 0, 0]);
+    return w; }
+  // a demon's riftsteel cleaver: broad dark blade, a fire seam down the middle, horn crossguard
+  function kitCleaver(A, t) { const w = grp(A.B.fa[-1], [0, -0.33, 0.02]); const e = grp(w); e.rotation.z = Math.PI / 2;
+    mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.24, 6), MT.grip, e, [0, 0, 0.02], null, [Math.PI / 2, 0, 0]); mesh(SPH, MT.horn, e, [0, 0, -0.11], 0.034);
+    for (const s of [1, -1]) mesh(new THREE.ConeGeometry(0.02, 0.13, 5), MT.horn, e, [s * 0.07, 0, 0.15], null, [Math.PI / 2, 0, -s * 1.1]);
+    mesh(new THREE.BoxGeometry(0.12 + t * 0.01, 0.02, 0.78 + t * 0.04), MT.rift, e, [0.02, 0, 0.56 + t * 0.02]);
+    mesh(new THREE.BoxGeometry(0.1, 0.02, 0.16), MT.rift, e, [0.04, 0, 0.98 + t * 0.04], null, [0, 0.5, 0]);
+    mesh(new THREE.BoxGeometry(0.012, 0.024, 0.66), MT.fire, e, [0.01, 0, 0.55], null, null, true);
     return w; }
   function kitMace(A, t) { const w = grp(A.B.fa[-1], [0, -0.33, 0.02]);
     mesh(new THREE.CylinderGeometry(0.02, 0.022, 0.62, 7), t >= 2 ? MT.woodD : MT.wood, w, [0, 0, 0.2], null, [Math.PI / 2, 0, 0]); mesh(SPH, MT.iron[t], w, [0, 0, 0.55], [0.075, 0.075, 0.09]);
@@ -13502,6 +13515,16 @@ Fill target and detail with "" when not needed.`;
     else if (k === 'ranger') Object.assign(o, { top: t >= 2 ? 0x4a3a26 : 0x5a4a30, legs: 0x3a3424, boots: 0x3a2a1a, belt: 0x2a1a10, skirt: 'tunic', skirtC: 0x4a3e28, hat: 'hood', hatC: L.hatC, trim: t >= 3 ? 0xb08a3a : null, gloves: 0x4a3020 });
     else if (k === 'mage') Object.assign(o, { top: L.robe, legs: 0x2e2a2a, skirt: 'robe', skirtC: L.robe, trim: t >= 1 ? L.trim : null, belt: 0x2a1a10, hat: null });
     else if (k === 'cleric') Object.assign(o, { top: t >= 1 ? 0x80848c : L.robe, legs: 0x4a4036, skirt: 'robe', skirtC: L.robe, tabard: t >= 2 ? 0xe8e0cc : null, trim: L.trim, belt: 0x6a4a20, hat: t >= 3 ? 'coif' : null });
+    else if (k === 'hellblade') { const sc = o.scale || 1; Object.assign(o, { folk: 'demon', top: t >= 1 ? 0x4a4a50 : 0x3a2622, legs: 0x241a1a, boots: 0x1a1212, belt: 0x2a1410, skirt: 'tunic', skirtC: 0x3a1a16, trim: 0x8a1a14, gloves: null, beard: null, must: false, hat: null, eye: L.eye || 0xffd21a, scale: sc * 1.16, sx: 1.12 });
+      const Hd = q => [q[0], q[1] + 0.085, q[2] + 0.005], skin = o.skin, horn = L.horn || 0x1a1214;
+      o.extra = (add, B) => { for (const sd of [1, -1]) {   // great swept horns (three joined segments: out, back, up), then a barbed tail
+          let px = 0.052 * sd, py = 0.165, pz = 0.0; const SEG = [[0.55 * sd, 0.8, -0.2, 0.1, 0.03, 0.024], [0.8 * sd, 0.25, -0.55, 0.09, 0.024, 0.016], [0.3 * sd, 0.6, -0.75, 0.085, 0.016, 0.002]];
+          for (const [dx, dy, dz, len, r0, r1] of SEG) { const d = new THREE.Vector3(dx, dy, dz).normalize(), e = new THREE.Euler().setFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d));
+            add(B.neck, new THREE.CylinderGeometry(r1, r0, len * 1.08, 7), 'm', horn, Hd([px + d.x * len / 2, py + d.y * len / 2, pz + d.z * len / 2]), null, [e.x, e.y, e.z]);
+            px += d.x * len; py += d.y * len; pz += d.z * len; } }
+        add(B.neck, new THREE.CylinderGeometry(0.085, 0.15, 0.09, 12), 'm', 0x2a2224, [0, 0.0, 0.0]);   // a blackened iron gorget over the neck
+        add(B.hips, new THREE.CylinderGeometry(0.014, 0.034, 0.85, 7), 's', skin, [0, -0.32, -0.32], null, [-2.35, 0, 0]);
+        add(B.hips, new THREE.ConeGeometry(0.05, 0.13, 4), 'm', horn, [0, -0.66, -0.66], [1, 1, 0.45], [-2.35, 0, 0]); }; }
     else if (k === 'necro') Object.assign(o, { top: L.robe, legs: 0x1e1a20, skirt: 'robe', skirtC: L.robe, trim: t >= 2 ? 0x5a6a3a : null, belt: 0x1a1414, hat: 'hood', hatC: L.hatC, eye: 0x6a8a3a });
     if (k === 'warrior' || k === 'cleric' && t >= 1) o.plate = 1 + t;   // carved shoulder plates (sculpt_people.js)
     if (o.plate && typeof SCULPT === 'undefined') o.extra = (add, B) => { for (const s of [1, -1]) { add(B.ua[s], SPH, 'm', t >= 2 ? 0xc8ced6 : 0x8e8e88, [0, 0.0, 0], [0.095, 0.075, 0.1]); if (t >= 3) add(B.ua[s], PG.cyl, 'm', 0xd3a646, [0, -0.045, 0], [0.098, 0.012, 0.1], null, true); }
@@ -13514,6 +13537,7 @@ Fill target and detail with "" when not needed.`;
     if (k === 'warrior') { A.wpnG = kitSword(A, t); A.shieldG = kitShield(A, t); }
     else if (k === 'cleric') { A.wpnG = kitMace(A, t); if (t >= 1) A.shieldG = kitShield(A, Math.max(0, t - 1)); }
     else if (k === 'ranger') { A.bowG = kitBow(A, t); A.quiverG = kitQuiver(A); A.wpnG = null; }
+    else if (k === 'hellblade') A.wpnG = kitCleaver(A, t);
     else A.wpnG = kitStaff(A, t, k === 'necro');
     for (const g of [A.wpnG, A.shieldG, A.bowG, A.quiverG]) if (g) { addOutlines(g); g.traverse(o => { if (o.isMesh && !o.userData.isOutline) o.castShadow = true; }); }
     A.wpn = A.wpnG; A.wpnHome = A.wpnG ? A.wpnG.position.clone() : null;
@@ -13618,7 +13642,7 @@ Fill target and detail with "" when not needed.`;
   const xpNeed = lv => Math.round(110 * Math.pow(lv, 1.45));
   const TIER_COST = [0, 55, 150, 320], TIER_LV = [0, 2, 5, 8];
   const GEAR = { warrior: ['Notched sword and plank shield', 'Steel sword and iron-rimmed shield', 'Fine blade and painted heater', 'Masterwork blade and gilded heater'], ranger: ['Hunting bow', 'Ash longbow', 'Yew warbow', 'Masterwork recurve'],
-    mage: ['Apprentice\'s staff', 'Iron-shod staff', 'Gilded focus staff', 'Archmage\'s staff'], cleric: ['Plain mace', 'Flanged mace and buckler', 'Blessed mace and shield', 'Consecrated mace and shield'], necro: ['Bone-tipped staff', 'Grave-oak staff', 'Barrow-skull staff', 'Lich-bound staff'] };
+    mage: ['Apprentice\'s staff', 'Iron-shod staff', 'Gilded focus staff', 'Archmage\'s staff'], cleric: ['Plain mace', 'Flanged mace and buckler', 'Blessed mace and shield', 'Consecrated mace and shield'], necro: ['Bone-tipped staff', 'Grave-oak staff', 'Barrow-skull staff', 'Lich-bound staff'], hellblade: ['Notched riftsteel cleaver', 'Riftsteel cleaver', 'Branded cleaver', 'Cleaver of the burning oath'] };
   function mkAdv(R0, i) {
     const A = { adv: true, i, id: 'adv' + i, first: R0.first, sur: R0.sur, name: R0.first + ' ' + R0.sur, fem: R0.fem, cls: R0.cls, lv: R0.lv, xp: 0, tier: R0.lv >= 7 ? 2 : R0.lv >= 4 ? 1 : 0, gold: 20 + R0.lv * 12 + Math.round(R0.tr.greed * 30), loot: {}, potions: 2,
       tr: R0.tr, goal: R0.goal, R0, op: R0.tr.kind > 0.6 ? 8 : 0, met: false, notes: [], chat: [], deeds: [], kills: {}, mode: 'stand', mb: 0, phase: 0, seed: i * 1.7, run: false, talkR: 1.9,
@@ -13637,8 +13661,8 @@ Fill target and detail with "" when not needed.`;
   const byId = id => ADV.list.find(a => a.id === id);
 
   // where everyone starts: a few in town, one company already out in the wilds, two at the tavern
-  const START = [['t:board', 0], ['t:pne', 1], ['t:tv', 2], ['z:barrow', 3], ['z:barrow', 4], ['t:ps', 5], ['t:st', 6], ['t:pw', 7], ['t:tv', 8], ['t:pe', 9]];
-  for (const [k, i] of START) { const A = ADV.list[i], n = GR.n[GR.k[k]], a = i * 2.4; const x = n.x + Math.cos(a) * 1.6, z = n.z + Math.sin(a) * 1.6; A.g.position.set(x, gyA(x, z), z); A.g.rotation.y = a; A.lastP.copy(A.g.position); }
+  const START = [['t:board', 0], ['t:pne', 1], ['t:tv', 2], ['z:barrow', 3], ['z:barrow', 4], ['t:ps', 5], ['t:st', 6], ['t:pw', 7], ['t:tv', 8], ['t:pe', 9], ['t:board', 10]];
+  for (const [k, i] of START) { const A = ADV.list[i]; if (!A) continue; const n = GR.n[GR.k[k]], a = i * 2.4; const x = n.x + Math.cos(a) * 1.6, z = n.z + Math.sin(a) * 1.6; A.g.position.set(x, gyA(x, z), z); A.g.rotation.y = a; A.lastP.copy(A.g.position); }
   for (const A of ADV.list) { NPCS.push(A); }
 
   // ===================== PARTIES =====================
@@ -13721,7 +13745,7 @@ Fill target and detail with "" when not needed.`;
   const say = (A, text, secs) => { if (!MI || !text || A.dead || A.host !== 'city') return; A.pm.n.g = A.g; A.pm.inside = !A.g.visible; try { MI.say(A.pm, text, 'adv', secs); } catch (e) { } };
   function bark(A, kind, lines, cd = 18) { const t = ADV.t; if ((A.barkCd[kind] || 0) > t || (A.barkCd.any || 0) > t) return false; if (camDist(A) > 30) return false; A.barkCd[kind] = t + cd; A.barkCd.any = t + 4; say(A, typeof lines === 'string' ? lines : pick(lines)); return true; }
   const camDist = A => camera.position.distanceTo(A.g.position);
-  const B_ENGAGE = { warrior: ['Have at you!', 'With me!', 'Shields up!', 'Come on, then!'], ranger: ['Marked.', 'Got one in my sights.', 'Hold still…', 'Loosing!'], mage: ['Burn!', 'Stand back, this gets warm!', 'Ignis!', 'Mind your eyebrows!'], cleric: ['The Light keeps us!', 'Stand together!', 'Begone, foul thing!'], necro: ['Rise, and serve.', 'More bones for the pile.', 'Your death is my tool.'] };
+  const B_ENGAGE = { hellblade: ['Burn!', 'Come and feed the fire.', 'Into the flames with you!', 'Mine!'], warrior: ['Have at you!', 'With me!', 'Shields up!', 'Come on, then!'], ranger: ['Marked.', 'Got one in my sights.', 'Hold still…', 'Loosing!'], mage: ['Burn!', 'Stand back, this gets warm!', 'Ignis!', 'Mind your eyebrows!'], cleric: ['The Light keeps us!', 'Stand together!', 'Begone, foul thing!'], necro: ['Rise, and serve.', 'More bones for the pile.', 'Your death is my tool.'] };
   const B_KILL = ['One less.', 'Down you go.', 'That\'s that.', 'Next!', 'Stay down.', 'Hah!'];
   const B_HURT = ['I\'m hurt!', 'Need help here!', 'Ugh, that one bit deep.', 'I can\'t take much more!'];
   const B_HEAL = ['Be mended!', 'Light, close these wounds.', 'Hold on, I\'ve got you.', 'Rest, and be whole.'];
@@ -13903,7 +13927,7 @@ Fill target and detail with "" when not needed.`;
     'The wisp-lights in the Ashfen. Nobody has ever explained them. I intend to be the first. Ideally without drowning.', 'To put every restless body in the Barrow back to sleep. Every one.',
     'I want to know how the old kings were bound in that barrow. And how to bind things myself.', 'Greyfang. I want him dead, and I want to be the one who does it. For Will.',
     'One last fat purse, then a farm where nothing tries to kill me. Pigs, maybe.', 'To be the most famous mage in the western reaches. Songs. Statues. The usual.',
-    'Atonement. Ask me after my third ale. No, don’t.', 'My sister Elin. Somebody at Redcap Hold knows where she went, and they will tell me.'];
+    'Atonement. Ask me after my third ale. No, don’t.', 'My sister Elin. Somebody at Redcap Hold knows where she went, and they will tell me.', 'To be standing in the front rank when the Demon King comes. I owe him that much fire.'];
   function leavePlayer(A, why) {
     const k = ADV.party.indexOf(A); if (k >= 0) ADV.party.splice(k, 1); A.pp = false; A.party = false; A.fee = null; A.act = 'idle'; A.actT = 1; A.tgt = null; newParty([A]);
     if (A.host !== 'city') { setHost(A, 'city'); const a = PL.yaw + Math.PI; A.g.position.set(PL.pos.x, 0, PL.pos.z); }
@@ -14259,7 +14283,7 @@ Fill detail with "" when not needed.`;
   function persona(A) {
     const t = A.tr, w = (v, hi, lo) => v > 0.65 ? hi : v < 0.3 ? lo : null, P = A.P, c = P && P.contract;
     const nature = [w(t.brave, 'bold', 'cautious'), w(t.greed, 'money-minded', 'unworldly about coin'), w(t.kind, 'kind-hearted', 'hard and cold'), w(t.talk, 'talkative', 'terse'), w(t.honor, 'honourable', 'a bit of a rogue')].filter(Boolean).join(', ');
-    const L = [`## Who you are\nYou are ${A.name}, a ${clsName(A.cls).toLowerCase()} of level ${A.lv} (a ${A.fem ? 'woman' : 'man'}). ${A.R0.story.join(' ')} Your goal: ${A.R0.goalTxt}. Your saying: "${A.R0.catch}" Your nature: ${nature}.`];
+    const L = [`## Who you are\nYou are ${A.name}, a ${clsName(A.cls).toLowerCase()} of level ${A.lv} (a ${A.fem ? 'woman' : 'man'}${A.R0.look.demon ? ', and a demon: horned, red-skinned, yellow-eyed and barb-tailed, an exile of the burning rift whom townsfolk stare at and mutter about' : ''}). ${A.R0.story.join(' ')} Your goal: ${A.R0.goalTxt}. Your saying: "${A.R0.catch}" Your nature: ${nature}.`];
     L.push(`## How you are now\nGear: ${GEAR[A.cls][A.tier]}. Purse: ${A.gold} gold. Health: ${Math.round(A.hp / A.maxHp * 100)}%. Potions: ${A.potions}. In your bag: ${Object.keys(A.loot).map(k => `${A.loot[k]} ${itemName(k)}`).join(', ') || 'nothing'}.`
       + ` ${A.pp ? `You are travelling in the player's party (${A.order === 'wait' ? 'told to wait here' : 'following them'})${A.fee ? `, for ${feeTxt(A.fee)}` : ''}.` : P && P.members.length > 1 ? `You run with ${pname(P)} (${P.members.filter(m => m !== A).map(m => m.name).join(', ')}).` : 'You work alone at the moment.'}`
       + ` ${c ? `Current contract: "${c.title}" at ${ZONES[c.zone].name}.` : ''} Recent deeds: ${A.deeds.slice(0, 5).join('; ') || 'none worth telling'}.`);
@@ -15736,7 +15760,7 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   document.body.insertAdjacentHTML('beforeend', `<div id="clsMenu"><div class="cmFade"></div>
     <div class="cmTop"><b>BRACKENHOLD</b><span>the bells are ringing at the gate</span></div>
     <div class="cmL"><div class="cmT">A NEW TALE BEGINS</div><h1 class="cmH">Choose your class</h1><div id="cmList"></div>
-      <div class="cmFoot"><b>↑ ↓</b> or <b>1–6</b> to choose · <b>Enter</b> to begin<br>You can take up another calling later at the guildhall, for a fee.</div></div>
+      <div class="cmFoot"><b>↑ ↓</b> or <b>a number key</b> to choose · <b>Enter</b> to begin<br>You can take up another calling later at the guildhall, for a fee.</div></div>
     <div class="cmR" id="cmDet"></div><input id="cmFocus" readonly aria-hidden="true"></div>`);
   const MEN = { el: $c('clsMenu'), list: $c('cmList'), det: $c('cmDet'), foc: $c('cmFocus'), sel: 'warrior', t: 0, demoT: 2.2, demoI: 0, orbit: 0, sel0: null };
   const STN = { str: 'Strength', vit: 'Vitality', agi: 'Agility', dex: 'Dexterity' };
@@ -15768,11 +15792,12 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     ranger: [() => startDraw({ at: 0.85 }), () => startDraw({ at: 0.5, kind: 'volley' }), () => startAttack('light')],
     mage: [() => castBolt('fire'), () => SKILL.nova(D().skills[0]), () => SKILL.fireball(D().skills[1])],
     cleric: [() => startAttack('light'), () => SKILL.heal(D().skills[0]), () => SKILL.smite(D().skills[1])],
+    hellblade: [() => startAttack('light'), () => { startAttack('light'); PL.queued = 'light'; }, () => { CS.res = resMax(); startAttack('heavy'); }],
     necro: [() => NEC.count() < 3 ? SKILL.summon(D().skills[0]) : castBolt('soul'), () => castBolt('soul'), () => NEC.count() < 3 ? SKILL.summon(D().skills[0]) : castBolt('soul')],
   };
   function menuTick(dt) {
     MEN.t += dt; MEN.demoT -= dt; if (MEN.demoT > 0 || PL.attack || CS.draw) return;
-    CS.res = resMax(); CS.cd = {}; const L = DEMO[CS.cls]; try { L[MEN.demoI++ % L.length](); } catch (err) { console.error(err); } MEN.demoT = 3.4;
+    CS.res = resMax(); CS.cd = {}; const L = DEMO[CS.cls] || DEMO.warrior; try { L[MEN.demoI++ % L.length](); } catch (err) { console.error(err); } MEN.demoT = 3.4;
   }
   function menuCamera(dt) {
     MEN.orbit += dt * 0.12; const a = PL.yaw + Math.sin(MEN.orbit) * 0.55 + 0.25, r = 3.9;
@@ -17900,6 +17925,200 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
   Object.assign(DBOOK, { SP, FORMS, SEEDS, rank, known, syncSkills, render, ritual, maxSlots, enterForm, revertForm, FM, summonOne, druidMinions, grantSeed, commune, thornshot });
   K.menuList();
 })(typeof K !== 'undefined' ? K : {});
+
+// ================= THE HELLBLADE: a calling of the rift. Fury from blood given and taken, a blade that burns, a leap that lands in fire =================
+// Handle: window.HELLB { on(), st, leap, brandT }
+(function () {
+  if (!window.CLASSX || !CLASSX.K) return;
+  const K = CLASSX.K, CS = K.CS, PG = PROGX.PROG, V = THREE.Vector3, nowS = () => performance.now() / 1000;
+  const HB = window.HELLB = { st: { fed: 0, leaps: 0, cleaves: 0, brands: 0 }, leap: null, brandT: 0, err: null };
+  const isHB = () => CS.cls === 'hellblade';
+  const isDemon = () => !!(window.RACEX && RACEX.picked && RACEX.id === 'demon');
+  const oops = x => { if (!HB.err) { HB.err = x; console.error('hellblade', x); } };
+  const str = () => { try { return PROGX.stat('str'); } catch (_) { return 10; } };
+  const pow = () => 1 + (PG.lv - 1) * 0.05 + (str() - 10) * 0.02;
+
+  // ================= THE BLADE: riftsteel, black and broad, split by seams of living fire =================
+  const MAT = {
+    steel: toon(0x2a2224, G_METAL), edge: toon(0x6a5a5a, G_METAL), horn: toon(0x1a1214, G_SKIN), grip: toon(0x3a1a14, G_CLOTH), iron: toon(0x3a3436, G_METAL),
+    fire: new THREE.MeshBasicMaterial({ color: 0xff7a24 }), core: new THREE.MeshBasicMaterial({ color: 0xffd070 }),
+  };
+  const BLADE = grp(SWORD); BLADE.visible = false;
+  { const b = grp(BLADE);
+    // a broad blade that widens toward a hooked, cleaver-like point
+    const sh = new THREE.Shape(); sh.moveTo(-0.034, 0.06); sh.lineTo(-0.05, 0.42); sh.lineTo(-0.062, 0.78); sh.lineTo(-0.03, 0.9); sh.lineTo(0.0, 0.97); sh.lineTo(0.046, 0.84); sh.lineTo(0.05, 0.62); sh.lineTo(0.064, 0.58); sh.lineTo(0.044, 0.5); sh.lineTo(0.038, 0.06); sh.lineTo(-0.034, 0.06);
+    const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 1 }); geo.translate(0, 0, -0.006);
+    mesh(geo, MAT.steel, b);
+    // the fire seams down both faces
+    for (const z of [0.0135, -0.0135]) { mesh(new THREE.BoxGeometry(0.008, 0.62, 0.002), MAT.fire, b, [0.002, 0.46, z]); for (let i = 0; i < 4; i++) mesh(new THREE.BoxGeometry(0.03, 0.005, 0.002), MAT.fire, b, [(i % 2 ? 0.014 : -0.012), 0.24 + i * 0.14, z], null, [0, 0, (i % 2 ? -0.5 : 0.5)]); }
+    // a crossguard of two down-swept horns, a wrapped grip and an iron pommel
+    for (const s of [1, -1]) mesh(new THREE.ConeGeometry(0.016, 0.13, 7), MAT.horn, b, [0.06 * s, 0.04, 0], null, [0, 0, (Math.PI / 2 + 0.55) * s]);
+    mesh(new THREE.BoxGeometry(0.1, 0.03, 0.04), MAT.iron, b, [0, 0.05, 0]);
+    mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.17, 10), MAT.grip, b, [0, -0.045, 0]);
+    for (let i = 0; i < 4; i++) mesh(new THREE.TorusGeometry(0.018, 0.003, 4, 10), MAT.iron, b, [0, -0.1 + i * 0.04, 0], null, [Math.PI / 2, 0, 0], true);
+    mesh(new THREE.OctahedronGeometry(0.03, 0), MAT.iron, b, [0, -0.15, 0], [1, 1.3, 1]);
+    mesh(new THREE.OctahedronGeometry(0.012, 0), MAT.core, b, [0, -0.15, 0.024], null, null, true);
+    addOutlines(b); }
+  const GLOW = K.glowSprite ? K.glowSprite(0xff6a20, 0.9, 0) : null; if (GLOW) { BLADE.add(GLOW); GLOW.position.set(0, 0.55, 0); }
+
+  // ================= ITEMS AND ICONS =================
+  document.body.insertAdjacentHTML('beforeend', `<svg width="0" height="0" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true"><defs>
+    <radialGradient id="gh-bg" cx=".5" cy=".55" r=".6"><stop offset="0" stop-color="#5a1a0c"/><stop offset="1" stop-color="#140806"/></radialGradient>
+    <linearGradient id="gh-steel" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6a5a5c"/><stop offset=".5" stop-color="#2a2224"/><stop offset="1" stop-color="#120c0e"/></linearGradient>
+    <linearGradient id="gh-fire" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#8a1a08"/><stop offset=".5" stop-color="#ff7a24"/><stop offset="1" stop-color="#ffe08a"/></linearGradient>
+  </defs></svg>`);
+  const BG = () => '<circle cx="32" cy="32" r="29" fill="url(#gh-bg)"/>';
+  const BLD = (tr = '') => `<g ${tr}><path d="M28 50 L26 26 L24 10 L30 4 L36 12 L38 26 L36 50 Z" fill="url(#gh-steel)"/><path d="M31 46 V12" stroke="#ff8a30" stroke-width="2"/><path d="M18 50 Q24 54 32 50 Q40 54 46 50" fill="none" stroke="#1a1214" stroke-width="4"/><rect x="29.5" y="52" width="5" height="9" rx="2" fill="#3a1a14"/></g>`;
+  Object.assign(ICONC, {
+    hb_blade: `${BLD()}`,
+    hb_class: `${BG()}<path d="M14 40 C10 28 12 16 18 10 C18 20 22 24 26 26 M50 40 C54 28 52 16 46 10 C46 20 42 24 38 26" fill="none" stroke="#1a1214" stroke-width="4" stroke-linecap="round"/>${BLD('transform="translate(0 2) scale(1 0.95)"')}`,
+    sk_hb_brand: `${BG()}${BLD()}<path d="M22 44 C16 34 22 28 20 18 C28 24 26 30 30 34 C30 26 34 22 34 14 C42 24 44 34 40 44 Z" fill="url(#gh-fire)" opacity=".85" stroke="none"/>`,
+    sk_hb_leap: `${BG()}<path d="M10 52 H54" stroke="#ff7a24" stroke-width="3"/><ellipse cx="32" cy="52" rx="18" ry="5" fill="none" stroke="#ffd070" stroke-width="2"/><path d="M14 40 Q22 10 36 14 L32 8 M36 14 L30 16" fill="none" stroke="#e8d8c8" stroke-width="3" stroke-linecap="round"/><path d="M40 46 L44 28 L48 46 Z" fill="url(#gh-fire)" stroke="none"/><path d="M22 48 L25 36 L28 48 Z" fill="url(#gh-fire)" stroke="none"/>`,
+    sk_hb_cleave: `${BG()}<path d="M12 46 C22 20 42 20 52 46" fill="none" stroke="url(#gh-fire)" stroke-width="7" stroke-linecap="round"/><path d="M18 44 C26 28 38 28 46 44" fill="none" stroke="#ffe08a" stroke-width="2"/>`,
+  });
+  const NEW = [
+    { id: 'hb_blade', name: 'Riftsteel Cleaver', cat: 'weapon', slot: 'main', icon: 'hb_blade', atk: [16, 22], wt: 3.0, desc: 'A broad black blade carried out of the rift, hooked at the point, its seams still glowing like a forge that was never let go out. It drinks the heat of every blow.' },
+  ];
+  for (const it of NEW) { it.count = 0; it.cls = true; ITEMS.push(it); K.NEWI.push(it); }
+
+  // ================= THE CALLING =================
+  K.DEFS.hellblade = { name: 'Hellblade', title: 'Oathbreaker of the Rift', res: 'Fury', resC: ['#ff9a40', '#8a1a08'], regen: 0, color: '#ff6a2a',
+    lore: 'You fought in the Demon King\'s host, or near enough to it to learn its ways, and one night you turned your blade on it and walked. The fire came with you. It burns hotter the more blood you give and take.',
+    play: 'Heavy blade fighter fed by Fury. Every blow you land or take stokes it; it cools when the fighting stops. Spend it to brand your blade with hellfire, leap into the press, or turn a heavy blow into a wave of flame.',
+    stats: { str: 4, vit: 2 }, look: { head: 'none', chest: 'leather', mail: 'chain', arms: 'none', legs: 'none', feet: 'leather', shield: 'none', cape: 'off' }, main: 'hb_blade',
+    kit: ['hb_blade', 'mail', 'chest_l', 'feet_l'],   // the cleaver, chain over leather, boots: no shield, both hands on the blade
+    ctl: [['LMB', 'Slash combo (+Fury)'], ['RMB', 'Guard'], ['R', 'Heavy blow · Hellfire Cleave at 40 Fury']],
+    skills: [{ k: 'F', id: 'hb_brand', name: 'Hellbrand', lv: 1, cost: 30, cd: 14, icon: 'hb_brand', desc: 'Set your blade alight for 10 seconds: your blows strike a third harder and leave foes burning.' },
+      { k: 'G', id: 'hb_leap', name: 'Rift Leap', lv: 2, cost: 35, cd: 9, icon: 'hb_leap', desc: 'Leap where you aim, up to nine paces, and land in a burst of hellfire that hurls foes back.' }] };
+  K.ORDER.push('hellblade'); K.CLS_ICON.hellblade = 'hb_class';
+  K.POSES.hellblade = K.POSES.warrior;
+
+  // ================= FURY: fed by blood, cooled by calm =================
+  // talent numbers come from the Hellblade's talent paths (cls_hellblade.js); 0 when nothing is learned
+  const T = k => (window.GRIM && GRIM.T ? GRIM.T(k) : 0), HAS = id => !!(window.GRIM && GRIM.has && isHB() && GRIM.has(id));
+  const powT = () => pow() * (1 + T('pow'));
+  HB.pow = powT; HB.T = T; HB.HAS = HAS; HB.hideT = 0; HB.unboundT = 0; HB.undyT = 0; HB.blows = 0;
+  const FURY_HIT = 5, FURY_HURT = 4;
+  const feed = n => { if (!isHB()) return; CS.res = Math.min(K.resMax(), CS.res + n); HB.st.fed += n; };
+  HB.feed = feed;
+  let inDot = false;
+  const branded = () => HB.brandT > nowS() || HB.unboundT > nowS();
+  { const _de = damageEnemy; damageEnemy = function (e, A, p) {
+      let burning = false;
+      try {
+        if (isHB() && e && !e.dead && A && !A.npc) {
+          burning = !!(e._hbBurn && e._hbBurn > nowS());
+          if (!A.hbFire && !inDot) {
+            feed(FURY_HIT + T('hb_fury'));
+            let k = 1; if (branded()) k *= 1.35 + T('hb_brandDmg'); if (HB.unboundT > nowS()) k *= 1.4;
+            if (k !== 1 && A.def && A.def.dmg) A = Object.assign({}, A, { def: Object.assign({}, A.def, { dmg: [A.def.dmg[0] * k, A.def.dmg[1] * k] }) });
+            if (branded()) { burn(e, 3, 3); const lc = T('hb_leech'); if (lc && !PL.dead) healPlayer(lc); if (HB.brandR >= 3) splash(e); if (HAS('h_inferno') && ++HB.blows % 3 === 0) setTimeout(() => cleave(0.6), 60); }
+          }
+        }
+      } catch (x) { oops(x); }
+      const r = _de.call(this, e, A, p);
+      try { if (burning && e.dead && HAS('h_spread') && !e._hbSpread) { e._hbSpread = 1; const P = e.g.position; K.burst(P.clone().setY(P.y + 1), 0xff7a30, 16, 3); for (const o of K.foesNear(P, 2.8)) if (o !== e && !o.dead) { inDot = true; try { damageEnemy(o, { hbFire: true, def: { dmg: K.scaled([12, 16], powT()) } }, o.g.position.clone().setY(o.g.position.y + 1)); } finally { inDot = false; } burn(o, 3, 3); } } } catch (x) { oops(x); }
+      return r; }; }
+  { const _hp = hurtPlayer; hurtPlayer = function (dmg, from) {
+      try { if (isHB() && dmg > 0) {
+          if (HB.hideT > nowS()) { dmg = Math.max(1, Math.round(dmg * (1 - (HB.hideK || 0.4)))); if (from) for (const e of K.foesNear(from, 1.2)) burn(e, 4, 3); }
+          // Undying: once every 90 seconds a killing blow leaves you standing
+          if (HAS('h_undying') && dmg >= PL.hp && nowS() > HB.undyT && !PL.dead) { HB.undyT = nowS() + 90; dmg = Math.max(0, Math.ceil(PL.hp) - 1); CS.res = K.resMax(); setTimeout(() => { PL.hp = Math.max(PL.hp, 1); toast('Undying! The rift will not have you yet.'); K.burst(PL.pos.clone().setY(PL.pos.y + 1), 0xff6a20, 30, 4); }, 0); }
+        } } catch (x) { oops(x); }
+      const r = _hp.call(this, dmg, from); try { if (isHB() && dmg > 0 && !PL.dead) feed(FURY_HURT); } catch (x) { oops(x); } return r; }; }
+  // flames that cling: a few points of fire a second
+  function burn(e, dps, secs) {
+    dps *= 1 + T('hb_burn');
+    if (e._hbBurn && e._hbBurn > nowS()) { e._hbBurn = nowS() + secs; return; } e._hbBurn = nowS() + secs; let acc = 0;
+    K.fx(secs + 0.1, (k, dt) => { if (e.dead || !e.g || nowS() > e._hbBurn) return; acc += dps * dt; if (acc < 1) return; const n = Math.floor(acc); acc -= n; const P = e.g.position, at = new V(P.x, P.y + (e.h || 1.5) * 0.6, P.z);
+      inDot = true; try { damageEnemy(e, { hbFire: true, def: { dmg: [n, n] } }, at); } finally { inDot = false; }
+      if (Math.random() < 0.6) K.puff(at, { c: Math.random() < 0.4 ? 0xffd070 : 0xff5a1a, s0: 0.3, s1: 0.05, life: 0.45, v: new V(0, 1.4, 0) }); });
+  }
+  // a mastered brand spatters fire off every blow
+  function splash(e) { const P = e.g.position; K.burst(P.clone().setY(P.y + 1), 0xff8a30, 6, 2); for (const o of K.foesNear(P, 1.6)) if (o !== e && !o.dead) burn(o, 3, 2); }
+
+  // ================= THE SKILLS (the book in cls_hellblade.js calls these with its mastery rank) =================
+  const ANIM_RAISE = () => [K.kp(0.35, [-0.1, 1.4, 0.32], [0.1, 1, 0.2], [[0.12, 1.36, 0.36], [0, 0.3, 1]], { lean: -0.06 }), K.kp(0.75, [-0.1, 1.42, 0.32], [0.1, 1, 0.2], [[0.12, 1.4, 0.34], [0, 0.3, 1]], { lean: -0.04 }), { t: 1, p: K.GUARD() }];
+  HB.ANIM_RAISE = ANIM_RAISE;
+  HB.brand = (R = 1) => {
+    K.skillAnim(ANIM_RAISE(), 0.8, 0.45, () => {
+      HB.brandR = R; HB.brandT = nowS() + (isDemon() ? 14 : 10) + (R >= 2 ? 4 : 0) + T('hb_brandT'); HB.st.brands++; HB.blows = 0;
+      const p = BLADE.getWorldPosition(new V()); K.light(p, 0xff6a20, 6, 8, 0.6); K.burst(p, 0xff8a30, 18, 2.4); K.SFX.fire(); K.hiss(0.6, 900, 2600, 0.18, 0.5);
+      toast(isDemon() ? 'The blade drinks your own fire. Hellbrand!' : 'Hellbrand! Your blade burns.'); });
+    return true; };
+  HB.leapTo = (R = 1) => {
+    if (HB.leap) return false;
+    const reach = (R >= 2 ? 12 : 9) + T('hb_leapR') * 1.5;
+    let to; try { const a = CLASSX.aimInfo(); to = a && a.p ? a.p.clone() : null; } catch (_) { to = null; }
+    const f = new V(Math.sin(PL.yaw), 0, Math.cos(PL.yaw)); if (!to) to = PL.pos.clone().addScaledVector(f, 6);
+    to.y = 0; const d = Math.hypot(to.x - PL.pos.x, to.z - PL.pos.z); if (d > reach) to.sub(PL.pos).setY(0).multiplyScalar(reach / d).add(PL.pos).setY(0);
+    if (d < 1.2) to.copy(PL.pos).addScaledVector(f, 3).setY(0);
+    HB.leap = { t: 0, dur: 0.62, from: PL.pos.clone().setY(0), to, h: 1.6 + Math.min(1.2, d * 0.12), R }; PL.attack = null; PL.block = false; PL.yaw = Math.atan2(to.x - PL.pos.x, to.z - PL.pos.z); HB.st.leaps++;
+    K.puff(PL.pos.clone().setY(K.gyA(PL.pos.x, PL.pos.z) + 0.1), { c: 0x3a2a20, s0: 0.6, s1: 1.4, life: 0.8, v: new V(0, 0.6, 0), op: 0.4, normal: true }); if (typeof sfxWhoosh === 'function') sfxWhoosh(true);
+    return true; };
+  K.SKILL.hb_brand = sk => { if (!K.spend(sk.cost)) return false; return HB.brand(1); };
+  K.SKILL.hb_leap = sk => { if (HB.leap) return false; if (!K.spend(sk.cost)) return false; return HB.leapTo(1); };
+  function land(L) {
+    const c = L.to.clone(); c.y = K.gyA(c.x, c.z); const R = 3.8 + (T('hb_leapR') ? 0.6 : 0);
+    try { shake = Math.max(shake, 0.12); } catch (_) {} try { PL.land = 1; if (typeof sfxLand === 'function') sfxLand(); } catch (_) {}
+    K.SFX.boom ? K.SFX.boom(c, true) : K.tone(60, 0.6, 'sawtooth', 0.1, 0, 40); K.shock(c.x, c.z, R, 0xff6a20, 0.45); K.light(c.clone().setY(c.y + 1), 0xff6a20, 8, 10, 0.6);
+    K.burst(c, 0xff8a30, 26, 5, { s0: 0.5, life: 0.6 });
+    const near = K.foesNear(c, R).filter(e => !e.dead);
+    K.areaHit(c, R, [22, 30], powT(), { heavy: true, kb: 8 });
+    if (window.MAYHEM && MAYHEM.ignite && (isDemon() || (L.R || 1) >= 3)) MAYHEM.ignite(c, { r: 1.0, life: 5 });   // a demon (or a master of the leap) leaves the ground burning
+    // Riftwalker: a landing that kills makes the leap ready again
+    if (HAS('h_rift') && near.some(e => e.dead)) { for (const k in CS.cd) if (/hellblade_leap|hb_leap/.test(k)) CS.cd[k] = 0; toast('The rift opens again.'); }
+  }
+  // the heavy blow, with Fury to spare, throws a wave of flame along the swing
+  const cleaveCost = () => Math.max(15, 40 - T('hb_cleaveCost'));
+  HB.cleaveCost = cleaveCost;
+  { const _sa = startAttack; startAttack = function (kind) {
+      const before = PL.attack, r = _sa.apply(this, arguments);
+      try { if (isHB() && kind === 'heavy' && PL.attack && PL.attack !== before && !PL.dead) { const free = HB.unboundT > nowS(), c = cleaveCost(); if (free || CS.res >= c) { if (!free) CS.res -= c; HB.st.cleaves++; const atk = PL.attack; setTimeout(() => { if (PL.attack === atk || !PL.attack) cleave(); }, 330); } } } catch (x) { oops(x); }
+      return r; }; }
+  function cleave(scale = 1) {
+    const f = new V(Math.sin(PL.yaw), 0, Math.cos(PL.yaw)), o = PL.pos.clone(); o.y = K.gyA(o.x, o.z) + 0.5; const R = 5.5 * scale, half = 0.6, hit = new Set();
+    K.hiss(0.7, 700, 2400, 0.22 * scale, 0.6); K.light(o.clone().addScaledVector(f, 2), 0xff6a20, 7 * scale, 9, 0.5);
+    K.fx(0.45, (k) => { const rr = 0.8 + k * R; for (let i = 0; i < 6 * scale; i++) { const a = PL.yaw + (Math.random() - 0.5) * half * 2, p = new V(o.x + Math.sin(a) * rr, o.y - 0.3, o.z + Math.cos(a) * rr); K.puff(p, { c: Math.random() < 0.35 ? 0xffd070 : 0xff5a1a, s0: 0.5 * scale, s1: 0.1, life: 0.4, v: new V(0, 2, 0), op: 0.85 }); } });
+    for (const e of K.foesHere()) { if (e.dead || hit.has(e)) continue; const P = e.g.position, dx = P.x - o.x, dz = P.z - o.z, along = dx * f.x + dz * f.z, side = Math.abs(dx * f.z - dz * f.x);
+      if (along < -0.3 || along > R + (e.rad || 0.5) || Math.atan2(side, Math.max(0.01, along)) > half + 0.15) continue; hit.add(e);
+      damageEnemy(e, { hbFire: true, def: { dmg: K.scaled([18, 26], powT() * scale), heavy: true } }, new V(P.x, P.y + (e.h || 1.5) * 0.6, P.z)); if (!e.dead) { burn(e, 4, 3); e.kb = f.clone().multiplyScalar(e.boss ? 1.5 : 5 * scale); } }
+  }
+
+  // ================= EACH FRAME =================
+  { const _up = updatePlayer; updatePlayer = function (dt, time) {
+      const L = HB.leap;
+      if (!L) return _up(dt, time);
+      try { L.t += dt; const k = Math.min(1, L.t / L.dur), e = k * k * (3 - 2 * k); PL.pos.x = L.from.x + (L.to.x - L.from.x) * e; PL.pos.z = L.from.z + (L.to.z - L.from.z) * e; PL.pos.y = 0; PL.vel.set(0, 0, 0);
+        if (Math.random() < 0.7) K.puff(new V(PL.pos.x, K.gyA(PL.pos.x, PL.pos.z) + 0.6 + Math.sin(k * Math.PI) * L.h, PL.pos.z), { c: 0xff6a20, s0: 0.3, s1: 0.05, life: 0.35, v: new V(0, -0.5, 0) });
+        if (k >= 1) { HB.leap = null; collidePlayer(); if (AREA && AREA.constrain) AREA.constrain(PL.pos); land(L); } } catch (x) { oops(x); HB.leap = null; }
+      return _up(dt, time); }; }
+  { const _pc = postCamera; postCamera = function () { _pc.apply(this, arguments); try { const L = HB.leap; if (L) { const k = Math.min(1, L.t / L.dur); W.root.position.y += Math.sin(k * Math.PI) * L.h; } } catch (x) { oops(x); } }; }
+  // the blade in hand, its seams brighter as Fury rises; Fury cools once the fighting stops
+  const SW0 = SWORD.children.filter(c => c !== BLADE); let was = false;
+  { const _ub = updateBody; updateBody = function (dt, time) { _ub(dt, time); try { body(dt, time || nowS()); } catch (x) { oops(x); } }; }
+  function body(dt, t) {
+    const on = isHB() && EQ.main === 'hb_blade';
+    if (on) { for (const o of SW0) o.visible = false; BLADE.visible = true; CS.wpnKind = 'sword';
+      const fury = CS.res / Math.max(1, K.resMax()), lit = HB.brandT > nowS();
+      MAT.fire.color.setHex(lit ? 0xffc060 : 0xff7a24).multiplyScalar(0.45 + 0.55 * Math.max(fury, lit ? 1 : 0) + 0.08 * Math.sin(t * 7));
+      if (GLOW) GLOW.material.opacity = lit ? 0.55 + 0.15 * Math.sin(t * 9) : fury * 0.25;
+      if (W.root.visible && (lit ? Math.random() < dt * 22 : Math.random() < dt * 6 * fury)) { const p = BLADE.localToWorld(new V((Math.random() - 0.5) * 0.08, 0.2 + Math.random() * 0.7, 0)); K.puff(p, { c: Math.random() < 0.4 ? 0xffd070 : 0xff5a1a, s0: lit ? 0.07 : 0.05, s1: 0.01, life: lit ? 0.38 : 0.3, v: new V((Math.random() - 0.5) * 0.3, 0.7, (Math.random() - 0.5) * 0.3) }); } }
+    else if (was) { BLADE.visible = false; CS.vMain = null; }
+    was = on;
+    // Fury cools after five quiet seconds (a demon's burns longer)
+    if (isHB() && !CS.menu && HB.unboundT < nowS() && nowS() - (CS.combatT || 0) > (isDemon() ? 8 : 5)) CS.res = Math.max(0, CS.res - dt * 6 * (1 - Math.min(0.8, T('hb_cool'))));
+  }
+  // a fresh Hellblade starts cold
+  { let last = null; setInterval(() => { try { if (CS.cls !== last) { if (CS.cls === 'hellblade' && last !== null) CS.res = 0; last = CS.cls; } } catch (_) {} }, 250); }
+
+  // ================= SAVES =================
+  const _ml = MINDS.load;
+  MINDS.load = S => { _ml(S); try { const C = S && S.classes; if (C && C.cls === 'hellblade' && C.main === 'hb_blade' && K.owned(K.itemOfC('hb_blade'))) { EQ.main = 'hb_blade'; SWORD.visible = true; CS.vMain = null; } } catch (x) { oops(x); } };
+  { const _sa = setArea; setArea = function () { HB.leap = null; return _sa.apply(this, arguments); }; }
+  HB.on = isHB; HB.burn = burn; HB.cleave = cleave; HB.BLADE = BLADE; HB.isDemon = isDemon; HB.MAT = MAT;
+  K.menuList();
+})();
 
 // ================= THE GRIMOIRE: every calling's spellbook (B), ready slots, mastery, and talent paths (P) =================
 // Class files (cls_warrior.js, cls_ranger.js, cls_mage.js, cls_cleric.js) call GRIM.book(cls, cfg) and GRIM.tree(cls, cfg).
@@ -20651,6 +20870,166 @@ Joining their party: ${A.pp ? 'you already have.' : j.ok ? `you would, for ${fee
     const _w2 = worldTick; worldTick = function (dt) { _w2(dt); for (const a of ALLIES) if (a && a.blessT > 0) a.blessT -= dt; }; }
 })();
 
+// ================= THE HELLBLADE: the Ledger of Broken Oaths (B) and the three roads out of the fire (P) =================
+// Brands, rites and movements learned from level 1 to 16; talent paths of the Brand, the Leash and the Hunger. The core (Fury, burns, the leap, the cleave) is hellblade.js.
+(function () {
+  if (!window.GRIM || !window.CLASSX || !CLASSX.K || !window.PROGX || !window.HELLB) return;
+  const X = CLASSX.K, CS = X.CS, FX = GRIM.FX, HB = HELLB, CLS = 'hellblade', V = THREE.Vector3;
+  const nowS = () => performance.now() / 1000, T = k => GRIM.T(k), has = id => CS.cls === CLS && GRIM.has(id);
+  const gp = (p, l = 0) => new V(p.x, X.gyA(p.x, p.z) + l, p.z);
+  const hitAt = e => { const P = e.g.position; return new V(P.x, P.y + (e.h || 1.5) * 0.55, P.z); };
+  const P = R => HB.pow() * GRIM.MUL[R];
+  const hit = (e, base, pw, heavy) => { if (!e || e.dead) return; damageEnemy(e, { hbFire: true, def: { dmg: X.scaled(base, pw), heavy: !!heavy } }, hitAt(e)); };
+  const stagger = (e, t) => { if (!e || e.dead) return; e.stag = Math.max(e.stag || 0, e.boss || e.chief ? t * 0.35 : t); e.atk = null; e.aggro = true; e.sleep = false; };
+  const pushFrom = (e, p, f) => { if (!e || e.dead) return; const Q = e.g.position, d = new V(Q.x - p.x, 0, Q.z - p.z); if (d.lengthSq() < 1e-4) d.set(Math.random() - 0.5, 0, Math.random() - 0.5); e.kb = d.normalize().multiplyScalar(e.boss || e.chief ? f * 0.25 : f); };
+  const fwd = () => new V(Math.sin(PL.yaw), 0, Math.cos(PL.yaw));
+  const camF = () => new V(-Math.sin(cam.yaw), 0, -Math.cos(cam.yaw));
+  const faceCam = () => { const f = camF(); PL.yaw = Math.atan2(f.x, f.z); return f; };
+  function frontFoes(r, n, cos = 0.55) { const f = fwd(); return X.foesNear(PL.pos, r).filter(e => { if (e.dead) return false; const Q = e.g.position, d = new V(Q.x - PL.pos.x, 0, Q.z - PL.pos.z), L = d.length(); return L < 0.8 || d.dot(f) / L > cos; }).sort((a, b) => X.hd(a.g.position, PL.pos) - X.hd(b.g.position, PL.pos)).slice(0, n); }
+  const aimAt = (max) => { let to = null; try { const a = CLASSX.aimInfo(); to = a && a.p ? a.p.clone() : null; } catch (_) {} if (!to) to = PL.pos.clone().addScaledVector(fwd(), 7); to.y = 0; const d = Math.hypot(to.x - PL.pos.x, to.z - PL.pos.z); if (d > max) to.sub(PL.pos).setY(0).multiplyScalar(max / d).add(PL.pos).setY(0); return to; };
+  const anim = (keys, dur, at, f) => X.skillAnim(keys, dur, at, f);
+  const SLAM = () => [X.kp(0.3, [-0.2, 1.5, 0.1], [0.05, 1, 0.1], [[0.2, 1.5, 0.12], [0, 1, 0.2]], { lean: -0.12 }), X.kp(0.55, [-0.28, 0.86, 0.42], [0.05, 1, 0.4], [[0.28, 0.86, 0.42], [0, 1, 0.4]], { lean: 0.3, crouch: 0.3 }), { t: 1, p: X.GUARD() }];
+  const THROW = () => [X.kp(0.3, [-0.27, 1.06, 0.2], [0.05, 1, 0.18], [[0.25, 1.4, -0.05], [0.3, 0.5, -1]], { yaw: 0.35, lean: -0.05 }), X.kp(0.55, [-0.27, 1.06, 0.22], [0.08, 1, 0.25], [[0.15, 1.3, 0.62], [0, 0.15, 1]], { yaw: -0.3, lean: 0.12 }), { t: 1, p: X.GUARD() }];
+  const ROAR = () => [X.kp(0.3, [-0.42, 1.28, 0.1], [-0.3, 1, 0.1], [[0.44, 1.28, 0.1], [0.75, 0.3, 0.6]], { lean: -0.18, crouch: 0.12 }), X.kp(0.75, [-0.42, 1.3, 0.1], [-0.3, 1, 0.1], [[0.44, 1.3, 0.1], [0.75, 0.3, 0.6]], { lean: -0.14, crouch: 0.1 }), { t: 1, p: X.GUARD() }];
+  const roarSnd = () => { X.tone(70, 1.0, 'sawtooth', 0.1, 0, 45); X.tone(105, 0.9, 'sawtooth', 0.05, 0.05, 70); X.hiss(0.9, 500, 1800, 0.2, 0.8); };
+
+  // ================= ICONS =================
+  const BGC = (a, b) => `<defs><radialGradient id="ghb${a.slice(1)}" cx=".5" cy=".55" r=".6"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></radialGradient></defs><circle cx="32" cy="32" r="29" fill="url(#ghb${a.slice(1)})"/>`;
+  const BG = () => BGC('#5a1a0c', '#140806'), BGB = () => BGC('#3a2a48', '#0e0a14'), BGG = () => BGC('#5a3a0c', '#140c04');
+  const FLAME = (x, y, s, c = '#ff7a24') => `<path transform="translate(${x} ${y}) scale(${s})" d="M0 10 C-8 4 -6 -4 -2 -10 C-1 -4 2 -3 3 -6 C8 0 7 6 0 10 Z" fill="${c}" stroke="#2a0a04" stroke-width="1.2"/><path transform="translate(${x} ${y + 3 * s}) scale(${s * 0.5})" d="M0 10 C-6 4 -4 -2 0 -8 C4 -2 6 4 0 10 Z" fill="#ffe08a" stroke="none"/>`;
+  const BLADE = '<path d="M29 48 L27 24 L25 10 L31 4 L37 12 L38 26 L35 48 Z" fill="#2a2224" stroke="#0d0b09" stroke-width="1.5"/><path d="M31.5 44 V12" stroke="#ff8a30" stroke-width="2"/><path d="M20 48 Q26 52 32 48 Q38 52 44 48" fill="none" stroke="#1a1214" stroke-width="4"/>';
+  const CHAIN = (x1, y1, x2, y2) => { let h = ''; for (let i = 0; i <= 5; i++) { const t = i / 5, x = x1 + (x2 - x1) * t, y = y1 + (y2 - y1) * t; h += `<ellipse cx="${x}" cy="${y}" rx="3.4" ry="2.2" transform="rotate(${Math.atan2(y2 - y1, x2 - x1) * 57.3 + (i % 2 ? 90 : 0)} ${x} ${y})" fill="none" stroke="#b8a8a0" stroke-width="2"/>`; } return h; };
+  const HORNS = '<path d="M14 40 C10 28 12 16 18 10 C18 20 22 24 26 26 M50 40 C54 28 52 16 46 10 C46 20 42 24 38 26" fill="none" stroke="#1a1214" stroke-width="4" stroke-linecap="round"/>';
+  const ICO = {
+    brand: `${BG()}${BLADE}${FLAME(24, 30, 1.1)}${FLAME(38, 22, 0.9)}`,
+    leap: `${BG()}<path d="M10 52 H54" stroke="#ff7a24" stroke-width="3"/><ellipse cx="32" cy="52" rx="18" ry="5" fill="none" stroke="#ffd070" stroke-width="2"/><path d="M14 40 Q22 10 36 14 L32 8 M36 14 L30 16" fill="none" stroke="#e8d8c8" stroke-width="3" stroke-linecap="round"/>${FLAME(44, 42, 0.8)}${FLAME(24, 44, 0.6)}`,
+    chain: `${BG()}${CHAIN(12, 48, 46, 18)}<path d="M46 18 L54 10 L50 22 Z" fill="#c8b8b0"/>${FLAME(14, 46, 0.6)}`,
+    roar: `${BG()}<path d="M20 26 C20 18 26 14 32 14 C38 14 44 18 44 26 L42 40 L36 36 L32 42 L28 36 L22 40 Z" fill="#9a2a22" stroke="#0d0b09" stroke-width="1.5"/>${HORNS}<path d="M28 30 L36 30 L32 38 Z" fill="#140806"/><circle cx="27" cy="24" r="2" fill="#ffd21a"/><circle cx="37" cy="24" r="2" fill="#ffd21a"/><path d="M8 30 C4 34 4 40 8 44 M56 30 C60 34 60 40 56 44" fill="none" stroke="#ff7a24" stroke-width="2.4"/>`,
+    hide: `${BG()}<path d="M18 12 C24 8 40 8 46 12 L46 34 C46 46 38 54 32 58 C26 54 18 46 18 34 Z" fill="#3a1a14" stroke="#ff7a24" stroke-width="2"/><path d="M24 20 L28 32 L24 44 M32 16 V52 M40 20 L36 32 L40 44" stroke="#ff9a40" stroke-width="1.6" fill="none"/>`,
+    pillar: `${BG()}<ellipse cx="32" cy="52" rx="16" ry="5" fill="none" stroke="#ffd070" stroke-width="2" stroke-dasharray="3 3"/><path d="M24 52 L26 8 H38 L40 52 Z" fill="url(#gh-fire)" stroke="none" opacity=".9"/><path d="M29 50 L30 12 H34 L35 50 Z" fill="#fff0b0" stroke="none"/>`,
+    step: `${BG()}<path d="M10 38 H40" stroke="#ff7a24" stroke-width="3" stroke-dasharray="6 4"/><path d="M42 26 L56 38 L42 50 Z" fill="#e8d8c8"/>${FLAME(16, 40, 0.5)}${FLAME(28, 40, 0.6)}`,
+    unbound: `${BGG()}${HORNS}<circle cx="32" cy="34" r="12" fill="#9a2a22"/><path d="M20 20 L24 10 L28 18 L32 6 L36 18 L40 10 L44 20" fill="url(#gh-fire)" stroke="#2a0a04" stroke-width="1.4"/><circle cx="27" cy="32" r="2" fill="#ffd21a"/><circle cx="37" cy="32" r="2" fill="#ffd21a"/>`,
+  };
+  // talent icons: a small motif on a coloured ground
+  const TI = (bg, inner) => `${bg()}${inner}`;
+  const MOT = {
+    coal: '<circle cx="24" cy="38" r="7" fill="#3a1a14"/><circle cx="38" cy="40" r="8" fill="#2a1410"/><circle cx="31" cy="30" r="7" fill="#ff7a24"/><circle cx="31" cy="30" r="3" fill="#ffe08a"/>',
+    flame: FLAME(32, 32, 1.6), flames: FLAME(22, 36, 1) + FLAME(42, 36, 1) + FLAME(32, 26, 1.2), blade: BLADE, eye: '<path d="M10 32 Q32 12 54 32 Q32 52 10 32 Z" fill="#2a1410" stroke="#ff7a24" stroke-width="2"/><circle cx="32" cy="32" r="7" fill="#ffd21a"/><path d="M32 25 V39" stroke="#140806" stroke-width="2.4"/>',
+    wave: '<path d="M10 46 C22 20 42 20 54 46" fill="none" stroke="url(#gh-fire)" stroke-width="7" stroke-linecap="round"/>', burst: '<circle cx="32" cy="32" r="8" fill="#ffd070"/>' + [0, 45, 90, 135, 180, 225, 270, 315].map(a => `<path transform="rotate(${a} 32 32)" d="M32 20 L34 10 L30 10 Z" fill="#ff7a24"/>`).join(''),
+    chain: CHAIN(12, 46, 52, 18), hook: CHAIN(10, 40, 40, 28) + '<path d="M40 28 C50 22 54 34 46 38" fill="none" stroke="#c8b8b0" stroke-width="3"/>', leap: '<path d="M12 48 Q24 8 48 20" fill="none" stroke="#e8d8c8" stroke-width="3" stroke-dasharray="4 3"/><ellipse cx="48" cy="48" rx="10" ry="3" fill="none" stroke="#ff7a24" stroke-width="2"/>',
+    rift: '<path d="M32 8 L38 24 L30 34 L36 56 L26 36 L32 26 Z" fill="#ff7a24" stroke="#2a0a04" stroke-width="1.2"/>', horns: HORNS + '<circle cx="32" cy="36" r="10" fill="#9a2a22"/>', hour: '<path d="M22 10 H42 M22 54 H42 M24 10 C24 26 40 26 40 32 C40 38 24 38 24 54 M40 10 C40 26 24 26 24 32 C24 38 40 38 40 54" fill="none" stroke="#e8d8c8" stroke-width="2.4"/><path d="M28 48 H36 L32 42 Z" fill="#ff7a24"/>',
+    drop: '<path d="M32 10 C40 24 46 32 46 40 A14 14 0 0 1 18 40 C18 32 24 24 32 10 Z" fill="#a01a14" stroke="#2a0a04" stroke-width="1.5"/>', shield: '<path d="M18 12 C24 8 40 8 46 12 L46 34 C46 46 38 54 32 58 C26 54 18 46 18 34 Z" fill="#3a1a14" stroke="#ff7a24" stroke-width="2"/>',
+    heart: '<path d="M32 52 C16 40 10 30 16 20 C22 12 30 16 32 22 C34 16 42 12 48 20 C54 30 48 40 32 52 Z" fill="#a01a14" stroke="#ff7a24" stroke-width="2"/>', fist: '<rect x="20" y="22" width="24" height="22" rx="6" fill="#9a2a22" stroke="#0d0b09" stroke-width="1.5"/><path d="M26 22 V30 M32 22 V30 M38 22 V30" stroke="#0d0b09" stroke-width="1.5"/>',
+    skull: '<path d="M18 30 C18 18 26 12 32 12 C38 12 46 18 46 30 C46 38 42 40 42 46 H22 C22 40 18 38 18 30 Z" fill="#e8dcc0" stroke="#0d0b09" stroke-width="1.5"/><circle cx="26" cy="30" r="4" fill="#ff7a24"/><circle cx="38" cy="30" r="4" fill="#ff7a24"/>',
+  };
+
+  // ================= THE SPELLS =================
+  const SP = [];
+  SP.push({ id: 'brand', kind: 'brand', name: 'Hellbrand', lv: 1, cost: 30, cd: 14, svg: ICO.brand,
+    desc: 'Set your blade alight: for 10 seconds (14 for a Demon) your blows strike a third harder and leave foes burning.',
+    ranks: ['The brand burns 4 seconds longer.', 'Every branded blow spatters fire onto the foes beside your target.'],
+    run(sk, R) { if (!X.spend(sk.cost)) return false; return HB.brand(R); } });
+  SP.push({ id: 'leap', kind: 'move', name: 'Rift Leap', lv: 2, cost: 35, cd: 9, svg: ICO.leap,
+    desc: 'Leap where you aim, up to nine paces, and land in a burst of hellfire that hurls foes back.',
+    ranks: ['You can leap twelve paces.', 'The ground where you land is left burning.'],
+    run(sk, R) { if (HB.leap) return false; if (!X.spend(sk.cost)) return false; faceCam(); return HB.leapTo(R); } });
+  SP.push({ id: 'chain', kind: 'move', name: 'Chain of the Pit', lv: 4, cost: 25, cd: 7, svg: ICO.chain,
+    desc: 'Hurl a burning chain at the nearest foe before you, up to twelve paces, and haul it to your feet, smouldering.',
+    ranks: ['The chain hauls in two foes.', 'Whatever the chain drags in is stunned for 2 seconds.'],
+    run(sk, R) { faceCam(); const n = (R >= 2 ? 2 : 1) + (has('h_hook') ? 1 : 0), L = frontFoes(12, n, 0.6);
+      if (!L.length) { X.toastOnce('Nothing before you to chain'); X.SFX.no(); return false; } if (!X.spend(sk.cost)) return false;
+      anim(THROW(), 0.6, 0.45, () => { const hand = X.handPos(1).clone(); X.SFX.thunk && X.SFX.thunk(); X.hiss(0.3, 2400, 800, 0.12, 0.6);
+        L.forEach((e, i) => { if (e.dead) return; const Q = e.g.position, end = PL.pos.clone().addScaledVector(fwd(), 1.4 + i * 0.6).add(new V((i % 2 ? 0.7 : -0.7) * (i ? 1 : 0), 0, 0));
+          FX.beam(hand, hitAt(e), 0xb8a8a0, 0.05, 0.45, { core: 0xff7a24 }); const from = Q.clone(), heavy = e.boss || e.chief || (e.h || 1.5) > 2.6;
+          X.fx(0.3, (k) => { if (e.dead || !e.g) return; if (heavy) return; const t = Math.min(1, k); Q.x = from.x + (end.x - from.x) * t; Q.z = from.z + (end.z - from.z) * t; if (Math.random() < 0.5) X.puff(hitAt(e), { c: 0xff6a20, s0: 0.2, s1: 0.05, life: 0.3, v: new V(0, 0.6, 0) }); });
+          setTimeout(() => { if (e.dead) return; hit(e, [10, 14], P(R)); HB.burn(e, 4, 4); stagger(e, R >= 3 ? 2 : 0.8); }, 320); }); });
+      return true; } });
+  SP.push({ id: 'roar', kind: 'rite', name: 'Dread Roar', lv: 6, cost: 30, cd: 16, svg: ICO.roar,
+    desc: 'Roar the rift\'s own voice. Every foe within seven paces reels back, staggered, with fire in its lungs.',
+    ranks: ['The roar carries to nine paces.', 'Each foe it strikes feeds you 5 Fury.'],
+    run(sk, R) { if (!X.spend(sk.cost)) return false;
+      anim(ROAR(), 0.95, 0.28, () => { const p = PL.pos.clone(), r = (R >= 2 ? 9 : 7) + T('hb_roarR'); roarSnd(); FX.shake(0.12); X.shock(p.x, p.z, r, 0xff6a20, 0.55); FX.ring(gp(p, 0.1), r, 0xff7a30, 0.6); X.light(gp(p, 2), 0xff6a20, 5, 10, 0.6);
+        let n = 0; for (const e of X.foesNear(p, r)) { if (e.dead) continue; n++; stagger(e, 1.6); pushFrom(e, p, 6); HB.burn(e, 3, 3); } if (R >= 3 && n) HB.feed(5 * n); });
+      return true; } });
+  SP.push({ id: 'hide', kind: 'rite', name: 'Infernal Hide', lv: 8, cost: 40, cd: 22, svg: ICO.hide,
+    desc: 'Your skin hardens to cooling slag for 8 seconds: you take 40% less harm, and whatever strikes you catches fire.',
+    ranks: ['The hide holds for 10 seconds.', 'It turns aside half of every blow.'],
+    run(sk, R) { if (!X.spend(sk.cost)) return false;
+      anim(ROAR(), 0.7, 0.3, () => { const dur = R >= 2 ? 10 : 8; HB.hideT = nowS() + dur; HB.hideK = R >= 3 ? 0.5 : 0.4; X.hiss(0.8, 300, 1200, 0.18, 0.4); X.tone(90, 0.6, 'sine', 0.12, 0, 60);
+        FX.dome(PL.pos, 1.2, 0xff5a1a, dur, { op: 0.08, follow: PL.pos }); X.burst(gp(PL.pos, 1), 0xff7a30, 20, 3); toast('Infernal Hide: your skin turns to slag.'); });
+      return true; } });
+  SP.push({ id: 'pillar', kind: 'brand', name: 'Pillar of the Pit', lv: 11, cost: 45, cd: 12, svg: ICO.pillar,
+    desc: 'Brand the ground where you aim, up to fourteen paces. A heartbeat later a column of hellfire bursts up through it.',
+    ranks: ['The pillar is half again as wide.', 'It leaves the ground burning for 6 seconds.'],
+    run(sk, R) { if (!X.spend(sk.cost)) return false; faceCam(); const to = aimAt(14), p = gp(to), r = R >= 2 ? 3.4 : 2.4;
+      anim(SLAM(), 0.7, 0.45, () => { FX.rune(p, r, 0xff5a20, 0.8, { kind: 'war', spin: 2 }); FX.cracks(p, r, 0xff6a20, 1.4); X.hiss(0.7, 300, 900, 0.1, 0.5);
+        X.fx(0.7, null, () => { FX.pillar(p, r * 0.6, 9, 0xff5a10, 1.0, { op: 0.4, core: 0xffc060, widen: 1.1 }); FX.shake(0.14); X.SFX.boom ? X.SFX.boom(p, true) : 0; X.light(gp(p, 2), 0xff6a20, 10, 14, 0.8);
+          for (const e of X.foesNear(p, r)) { hit(e, [40, 55], P(R), true); if (!e.dead) { HB.burn(e, 5, 4); e.kb = new V(0, 0, 0); stagger(e, 1); } }
+          if (R >= 3 && window.MAYHEM && MAYHEM.ignite) MAYHEM.ignite(p, { r: r * 0.6, life: 6 }); }); });
+      return true; } });
+  SP.push({ id: 'step', kind: 'move', name: 'Cinder Step', lv: 1, cost: 20, cd: 6, svg: ICO.step, talent: 'h_step',
+    desc: 'Burst forward seven paces through whatever stands in the way, leaving it burning in your wake.',
+    ranks: ['You burst ten paces.', 'Everything you pass through is staggered too.'],
+    run(sk, R) { if (!X.spend(sk.cost)) return false; const f = faceCam(), dist = R >= 2 ? 10 : 7, sp = dist / 0.28, seen = new Set(); PL.attack = null; if (typeof sfxWhoosh === 'function') sfxWhoosh(true);
+      X.fx(0.28, (k, dt) => { PL.pos.addScaledVector(f, sp * dt); collidePlayer(); if (AREA && AREA.constrain) AREA.constrain(PL.pos);
+        X.puff(gp(PL.pos, 0.4), { c: Math.random() < 0.4 ? 0xffd070 : 0xff5a1a, s0: 0.4, s1: 0.1, life: 0.5, v: new V(0, 1.2, 0) });
+        for (const e of X.foesNear(PL.pos, 1.2)) { if (seen.has(e) || e.dead) continue; seen.add(e); hit(e, [12, 16], P(R)); HB.burn(e, 4, 3); if (R >= 3) stagger(e, 1); } });
+      return true; } });
+  SP.push({ id: 'unbound', kind: 'rite', name: 'Unbound', lv: 16, cost: 60, cd: 60, svg: ICO.unbound,
+    desc: 'Break the last oath that holds the fire in. For 15 seconds your Fury does not cool, every blow strikes 40% harder and burns, your heavy blows cleave free, and a crown of flame burns above you.',
+    ranks: ['Unbound lasts 18 seconds.', 'Unbound lasts 20 seconds and mends a quarter of your health as it breaks loose.'],
+    run(sk, R) { if (!X.spend(sk.cost)) return false;
+      anim(ROAR(), 1.0, 0.4, () => { const dur = R >= 3 ? 20 : R >= 2 ? 18 : 15; HB.unboundT = nowS() + dur; roarSnd(); FX.shake(0.2); X.shock(PL.pos.x, PL.pos.z, 6, 0xff6a20, 0.6); FX.pillar(PL.pos, 1.2, 8, 0xff5a10, 0.9, { op: 0.35, core: 0xffc060 });
+        if (R >= 3) healPlayer(Math.round(PL.maxHp * 0.25)); toast('Unbound! The fire answers no one now.'); X.SFX.fire();
+        X.fx(dur, () => { if (!W.root.visible || Math.random() > 0.55) return; const hp = W.head.getWorldPosition(new V()); const a = Math.random() * 6.283; X.puff(new V(hp.x + Math.cos(a) * 0.16, hp.y + 0.24, hp.z + Math.sin(a) * 0.16), { c: Math.random() < 0.4 ? 0xffd070 : 0xff5a1a, s0: 0.09, s1: 0.01, life: 0.4, v: new V(0, 0.8, 0) }); }); });
+      return true; } });
+
+  // ================= THE BOOK =================
+  GRIM.book(CLS, { title: 'Ledger of Broken Oaths', sub: 'what the rift taught, and what you took from it', icon: 'hb_brand',
+    theme: { glow: '#ff7a30', ink: '#5a1408', cover: ['#3a1410', '#120604'], accent: '#d0602a' },
+    kinds: [['brand', 'Brands'], ['rite', 'Rites'], ['move', 'Movements']], spells: SP, start: ['brand', 'leap', 'chain'],
+    ctl: [['LMB', 'Slash combo (+Fury)'], ['RMB', 'Guard'], ['R', 'Heavy blow · Hellfire Cleave with Fury to spare']],
+    play: 'Heavy blade fighter fed by Fury. Every blow you land or take stokes it; it cools when the fighting stops. A ledger of brands, rites and movements: burn your blade, chain foes to you, leap into the press, and in the end break loose entirely.' });
+
+  // ================= THE TALENT PATHS =================
+  GRIM.tree(CLS, { paths: [
+    { id: 'brand', name: 'The Brand', color: '#ff7a30', desc: 'Fire in the steel: deeper burns, harder brands, and the wave of the cleave.', nodes: [
+      { id: 'h_coals', name: 'Banked Coals', tier: 0, max: 3, svg: TI(BG, MOT.coal), mod: { hb_burn: 0.2 }, desc: r => `Your burns run ${20 * r}% hotter.` },
+      { id: 'h_kindle', name: 'Long Kindling', tier: 0, max: 2, svg: TI(BG, MOT.flame), mod: { hb_brandT: 2 }, desc: r => `Hellbrand burns ${2 * r} seconds longer.` },
+      { id: 'h_spread', name: 'Spreading Flame', tier: 1, excl: 'h_sear', svg: TI(BG, MOT.flames), desc: 'A foe that dies burning bursts, wounding and setting alight everything within three paces.' },
+      { id: 'h_sear', name: 'Searing Edge', tier: 1, excl: 'h_spread', svg: TI(BG, MOT.blade), mod: { hb_brandDmg: 0.2 }, desc: 'Branded blows strike a further 20% harder.' },
+      { id: 'h_eye', name: 'Coal-Eyed', tier: 1, max: 2, svg: TI(BG, MOT.eye), mod: { opt_crit: 3 }, desc: r => `+${3 * r}% chance to strike a critical blow.` },
+      { id: 'h_wake', name: 'Wake of Fire', tier: 2, max: 2, svg: TI(BG, MOT.wave), mod: { hb_cleaveCost: 8 }, desc: r => `The Hellfire Cleave costs ${8 * r} less Fury.` },
+      { id: 'h_kiln', name: 'Kiln-Heart', tier: 2, svg: TI(BG, MOT.coal), mod: { hb_burn: 0.15 }, desc: 'Your burns run a further 15% hotter.' },
+      { id: 'h_ash', name: 'Ash and Ruin', tier: 3, max: 3, svg: TI(BG, MOT.burst), mod: { pow: 0.05 }, desc: r => `Your brands, rites and movements strike ${5 * r}% harder.` },
+      { id: 'h_forge', name: 'Rift Forge', tier: 4, max: 3, svg: TI(BG, MOT.blade), mod: { hb_brandDmg: 0.05 }, desc: r => `Branded blows strike ${5 * r}% harder still.` },
+      { id: 'h_hellfire', name: 'Hungry Wave', tier: 4, svg: TI(BG, MOT.wave), mod: { hb_cleaveCost: 5 }, desc: 'The Hellfire Cleave costs 5 less Fury.' },
+      { id: 'h_inferno', name: 'Living Inferno', tier: 5, cap: true, svg: TI(BG, MOT.flames + MOT.blade), desc: 'While your blade is branded, every third blow throws a lesser Hellfire Cleave of its own, free of Fury.' }] },
+    { id: 'leash', name: 'The Leash', color: '#b08ad8', desc: 'Chains and leaps: drag them to you, or fall on them from the sky.', nodes: [
+      { id: 'h_reach', name: 'Long Leap', tier: 0, max: 2, svg: TI(BGB, MOT.leap), mod: { hb_leapR: 1 }, desc: r => `Rift Leap reaches ${1.5 * r} paces farther and lands wider.` },
+      { id: 'h_haul', name: 'Quick Haul', tier: 0, svg: TI(BGB, MOT.chain), max: 3, mod: { cdr_g_hellblade_chain: 0.12 }, desc: r => `Chain of the Pit is ready ${12 * r}% sooner.` },
+      { id: 'h_step', name: 'Cinder Step', tier: 1, spell: 'step', desc: 'Learn Cinder Step: burst forward through your foes, leaving them burning.' },
+      { id: 'h_hook', name: 'Barbed Hooks', tier: 1, svg: TI(BGB, MOT.hook), desc: 'Chain of the Pit hauls in one more foe.' },
+      { id: 'h_terror', name: 'Terror', tier: 2, max: 2, svg: TI(BGB, MOT.skull), mod: { hb_roarR: 1.5 }, desc: r => `Dread Roar carries ${1.5 * r} paces farther.` },
+      { id: 'h_grasp', name: 'Restless Rift', tier: 2, svg: TI(BGB, MOT.rift), mod: { cdr_g_hellblade_leap: 0.15 }, desc: 'Rift Leap is ready 15% sooner.' },
+      { id: 'h_tread', name: 'Restless', tier: 3, max: 3, svg: TI(BGB, MOT.hour), mod: { cdr: 0.05 }, desc: r => `All your skills are ready ${5 * r}% sooner.` },
+      { id: 'h_quick', name: 'Light on Cinders', tier: 3, svg: TI(BGB, MOT.leap), mod: { opt_agi: 2 }, desc: '+2 Agility.' },
+      { id: 'h_fall', name: 'Falling Star', tier: 4, max: 3, svg: TI(BGB, MOT.leap), mod: { pow: 0.04 }, desc: r => `Your brands, rites and movements strike ${4 * r}% harder.` },
+      { id: 'h_anchor', name: 'Anchored', tier: 4, svg: TI(BGB, MOT.chain), mod: { guard: 0.05 }, desc: 'You take 5% less damage from every blow.' },
+      { id: 'h_rift', name: 'Riftwalker', tier: 5, cap: true, svg: TI(BGB, MOT.rift), desc: 'When a Rift Leap\'s landing kills, the leap is ready again at once.' }] },
+    { id: 'hunger', name: 'The Hunger', color: '#e8483a', desc: 'Fury and flesh: more of it, kept longer, paid back in blood.', nodes: [
+      { id: 'h_blood', name: 'Blood for Fire', tier: 0, max: 3, svg: TI(BGG, MOT.drop), mod: { hb_fury: 1 }, desc: r => `Every blow you land feeds ${r} more Fury.` },
+      { id: 'h_slag', name: 'Slag Skin', tier: 0, max: 3, svg: TI(BGG, MOT.shield), mod: { guard: 0.03 }, desc: r => `You take ${3 * r}% less damage from every blow.` },
+      { id: 'h_drink', name: 'Drinking Blade', tier: 1, max: 2, svg: TI(BGG, MOT.heart), mod: { hb_leech: 1 }, desc: r => `Each branded blow mends ${r} health.` },
+      { id: 'h_slow', name: 'Slow to Cool', tier: 1, max: 2, svg: TI(BGG, MOT.coal), mod: { hb_cool: 0.3 }, desc: r => `Your Fury cools ${30 * r}% more slowly.` },
+      { id: 'h_deep', name: 'Deep Furnace', tier: 2, max: 2, svg: TI(BGG, MOT.flame), mod: { res: 0.1 }, desc: r => `+${10 * r}% Fury.` },
+      { id: 'h_brute', name: 'Brute', tier: 3, max: 2, svg: TI(BGG, MOT.fist), mod: { opt_str: 2, opt_vit: 1 }, desc: r => `+${2 * r} Strength and +${r} Vitality.` },
+      { id: 'h_feast', name: 'Feast of Embers', tier: 4, max: 3, svg: TI(BGG, MOT.heart), mod: { hb_leech: 1 }, desc: r => `Each branded blow mends ${r} more health.` },
+      { id: 'h_wrath', name: 'Old Wrath', tier: 4, svg: TI(BGG, MOT.drop), mod: { hb_fury: 2 }, desc: 'Every blow you land feeds 2 more Fury.' },
+      { id: 'h_undying', name: 'Undying', tier: 5, cap: true, svg: TI(BGG, MOT.horns), desc: 'Once every 90 seconds, a blow that would kill you leaves you standing at 1 health with your Fury full.' }] },
+  ] });
+})();
+
 // ================= THE GREATER DEAD: wights, wraiths and colossi rise as named lieutenants. They are bigger and cleverer, raise their own lesser
 // servants, can be spoken with (T) through the local AI model, and can be sent away on hunts, scouting and gathering. Everything runs on this PC. =================
 (function (KEYS) {
@@ -22641,12 +23020,16 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
       stats: { str: 2, vit: 1 }, power: 'breath', traits: [['Draconic Ancestry', 'Your colour sets the element of your breath, and you shrug off half of that harm.'], ['Breath Weapon', 'Press Y to breathe a cone or line of your element.']],
       looks: [['Red', 0xa8302a, 'fire', 'cone'], ['Gold', 0xd8a83a, 'fire', 'cone'], ['Brass', 0xb8963a, 'fire', 'line'], ['Blue', 0x2e5a9a, 'lightning', 'line'], ['Bronze', 0x8a6a2e, 'lightning', 'line'], ['Green', 0x3e7a3a, 'poison', 'cone'],
         ['Black', 0x3a363c, 'acid', 'line'], ['Copper', 0xb0603a, 'acid', 'line'], ['White', 0xe4e6ea, 'cold', 'cone'], ['Silver', 0xb8c0c8, 'cold', 'cone']] },
+    demon: { name: 'Demon', kin: 'Demon', title: 'exiles of the burning rift', color: '#ff5a2a', h: 1.26, bw: 1.3, L: 1.24, hd: 1.06, ts: 1.03, stature: 'Towering and massive, great-horned, clawed and fanged, with a barbed tail', horns: true, tail: 'demon', ears: 'half', beard: false, solidEyes: true,
+      lore: 'Not every demon that came through the rift came to serve the Demon King. A few walked out of the fire and kept walking, and some of those turned their claws on the host they left. They are hunted by both sides: by the Ember Tyrant\'s hounds for desertion, and by every village watch for the horns. Brackenhold has never had one ask for a room before.',
+      stats: { str: 2, vit: 1 }, fireRes: 0.75, flameHeal: true, power: 'hellfire', traits: [['Infernal Hide', 'Fire hurts you three-quarters less.'], ['Born of the Rift', 'Standing in flames mends your wounds instead of burning you.'], ['Dread', 'Townsfolk fear you and say so; hard stares follow you through town.']],
+      looks: [['Crimson', 0x9a2a22, 0x140c0c, 0xffd21a], ['Ashen', 0x3e3438, 0x0c0a0a, 0xffc41a], ['Ember', 0xb8502a, 0x2a0c08, 0xffe03a], ['Dusk', 0x5a2a4a, 0x1a0c1a, 0xffd84a]] },
   };
-  const ORDER = ['human', 'highelf', 'woodelf', 'hilldwarf', 'mtndwarf', 'halfling', 'gnome', 'halfelf', 'halforc', 'tiefling', 'dragonborn'];
+  const ORDER = ['human', 'highelf', 'woodelf', 'hilldwarf', 'mtndwarf', 'halfling', 'gnome', 'halfelf', 'halforc', 'tiefling', 'demon', 'dragonborn'];
   const STN = { str: 'Strength', vit: 'Vitality', agi: 'Agility', dex: 'Dexterity' };
   const D = () => DEFS[RACE.id] || DEFS.human;
   const lookOf = (id, i) => { const L = DEFS[id].looks; return L[clamp(i | 0, 0, L.length - 1)]; };
-  const element = () => RACE.id === 'dragonborn' ? EL[lookOf('dragonborn', RACE.look)[2]] : RACE.id === 'tiefling' ? EL.fire : null;
+  const element = () => RACE.id === 'dragonborn' ? EL[lookOf('dragonborn', RACE.look)[2]] : (RACE.id === 'tiefling' || RACE.id === 'demon') ? EL.fire : null;
 
   // ---------- the hero's body: find what we need ----------
   const face = EQUIP.head.none[0], hair = W.head.children.find(o => o.isMesh && o.material === M.hair);
@@ -22678,7 +23061,7 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
   // ---------- materials and textures ----------
   TEX.scales = makeTex(128, 128, (g, w, h) => { g.fillStyle = '#ffffff'; g.fillRect(0, 0, w, h); const r = 9;
     for (let y = -r, row = 0; y < h + r; y += r * 0.9, row++) for (let x = (row % 2) * r - r; x < w + r; x += r * 2) { const gr = g.createRadialGradient(x, y + r * 0.2, 1, x, y, r * 1.05); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.75, 'rgba(225,225,225,1)'); gr.addColorStop(1, 'rgba(120,120,120,1)'); g.fillStyle = gr; g.beginPath(); g.arc(x, y, r * 1.05, 0, Math.PI); g.fill(); } }, [3, 3]);
-  const RM = { horn: toon(0x2a2026, G_CLOTH), dhorn: toon(0xddd0b4, G_SKIN), tusk: toon(0xeae2cc, G_SKIN), belly: toon(0xffffff, G_SKIN), dark: new THREE.MeshBasicMaterial({ color: 0x120a08 }), band: M.brass };
+  const RM = { horn: toon(0x2a2026, G_CLOTH), dhorn: toon(0xddd0b4, G_SKIN), tusk: toon(0xeae2cc, G_SKIN), belly: toon(0xffffff, G_SKIN), dark: new THREE.MeshBasicMaterial({ color: 0x120a08 }), band: M.brass, mhorn: toon(0x1a1214, G_CLOTH), claw: toon(0x120c0e, G_SKIN) };
 
   // ---------- race pieces, built once on the hero's own bones ----------
   function taper(pts, r0, r1, n = 18, rad = 9, pw = 1) {
@@ -22692,7 +23075,7 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
   // ears: a point rising from the hero's own ear
   const ear = (g, s, len, r, out, back, y0 = 0.12) => mesh(CONE, M.skin, g, [0.094 * s, y0, -0.012], [r * 0.4, len, r], [-back, 0, -out * s]);
   part(W.head, ['highelf', 'woodelf'], 'bare', g => { for (const s of [1, -1]) ear(g, s, 0.1, 0.03, 0.55, 0.8, 0.112); });
-  part(W.head, ['halfelf', 'tiefling'], 'bare', g => { for (const s of [1, -1]) ear(g, s, 0.05, 0.015, 0.58, 0.5, 0.118); });
+  part(W.head, ['halfelf', 'tiefling', 'demon'], 'bare', g => { for (const s of [1, -1]) ear(g, s, 0.05, 0.015, 0.58, 0.5, 0.118); });
   part(W.head, ['gnome'], 'bare', g => { for (const s of [1, -1]) ear(g, s, 0.055, 0.024, 0.75, 0.35, 0.115); });
   // tusks and a jutting jaw
   part(W.head, ['halforc'], 'face', g => { for (const s of [1, -1]) mesh(CONE, RM.tusk, g, [0.026 * s, 0.052, 0.106], [0.0095, 0.038, 0.0095], [0.25, 0, -0.16 * s]); });
@@ -22716,6 +23099,13 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
   const THORN = part(W.head, ['tiefling'], 'always', g => { for (const s of [1, -1]) {
     mesh(taper([[0.048 * s, 0.175, 0.045], [0.07 * s, 0.232, 0.015], [0.094 * s, 0.248, -0.055], [0.108 * s, 0.205, -0.105], [0.11 * s, 0.15, -0.085], [0.104 * s, 0.135, -0.04]], 0.022, 0.004, 24, 10, 0.9), RM.horn, g);
     for (let i = 0; i < 4; i++) mesh(new THREE.TorusGeometry(0.019 - i * 0.003, 0.0022, 4, 14), RM.horn, g, [(0.058 + i * 0.012) * s, 0.205 + i * 0.012, 0.03 - i * 0.022], null, [Math.PI / 2 - 0.7, 0.4 * s, 0], true); } });
+  // demon horns: great horns from the temples, sweeping back and up past the crown, ringed with ridges
+  const MHORN = part(W.head, ['demon'], 'always', g => { for (const s of [1, -1]) {
+    const pts = [[0.05 * s, 0.168, 0.05], [0.082 * s, 0.226, 0.018], [0.112 * s, 0.288, -0.06], [0.128 * s, 0.33, -0.17], [0.124 * s, 0.318, -0.27], [0.11 * s, 0.276, -0.33]];
+    mesh(taper(pts, 0.032, 0.003, 30, 10, 0.8), RM.mhorn, g);
+    const c = new THREE.CatmullRomCurve3(pts.map(p => new V3(...p)));
+    for (let i = 0; i < 6; i++) { const t = 0.08 + i * 0.1, at = c.getPointAt(t), tg = c.getTangentAt(t), r = lerp(0.032, 0.003, Math.pow(t, 0.8)) * 1.02, ring = mesh(new THREE.TorusGeometry(r, 0.0025, 4, 14), RM.mhorn, g, [at.x, at.y, at.z], null, null, true); ring.quaternion.setFromUnitVectors(new V3(0, 0, 1), tg); }
+  } });
   // dragonborn head: a snout over the jaw, brow ridges, horns, a crest
   part(W.head, ['dragonborn'], 'face', g => {
     mesh(SPH, M.skin, g, [0, 0.052, 0.098], [0.06, 0.044, 0.104]);
@@ -22736,6 +23126,12 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
   TAILS.push(part(W.hips, ['tiefling'], 'always', g => { g.position.set(0, -0.03, -0.085); g.userData.cap = [[0, -0.07, -0.1, 0.06], [0, -0.22, -0.2, 0.06], [0.02, -0.42, -0.24, 0.055], [0.05, -0.6, -0.2, 0.05]];
     mesh(taper([[0, 0, 0], [0, -0.07, -0.1], [0, -0.22, -0.2], [0.02, -0.42, -0.24], [0.05, -0.6, -0.2], [0.07, -0.7, -0.1]], 0.026, 0.008, 28, 9), M.skin, g);
     const tip = grp(g, [0.072, -0.705, -0.09]); tip.rotation.set(-1.8, 0.4, 0); mesh(new THREE.ConeGeometry(0.035, 0.08, 4), M.skin, tip, [0, 0.03, 0], [1, 1, 0.3]); mesh(new THREE.ConeGeometry(0.035, 0.03, 4), M.skin, tip, [0, -0.02, 0], [1, 1, 0.3], [Math.PI, 0, 0]); }));
+  TAILS.push(part(W.hips, ['demon'], 'always', g => { g.position.set(0, -0.03, -0.09); g.userData.cap = [[0, -0.08, -0.12, 0.07], [0, -0.26, -0.24, 0.065], [0.02, -0.5, -0.3, 0.06], [0.06, -0.74, -0.26, 0.055]];
+    mesh(taper([[0, 0, 0], [0, -0.08, -0.12], [0, -0.26, -0.24], [0.02, -0.5, -0.3], [0.06, -0.74, -0.26], [0.09, -0.86, -0.13]], 0.034, 0.009, 32, 9), M.skin, g);
+    for (let i = 0; i < 5; i++) mesh(CONE, RM.mhorn, g, [0, -0.06 - i * 0.12, -0.15 - i * 0.04 + (i > 2 ? 0.04 * (i - 2) : 0)], [0.008, 0.03, 0.005], [-0.7 - i * 0.18, 0, 0], true);
+    const tip = grp(g, [0.092, -0.865, -0.115]); tip.rotation.set(-1.9, 0.4, 0);
+    mesh(new THREE.ConeGeometry(0.05, 0.12, 4), RM.mhorn, tip, [0, 0.045, 0], [1, 1, 0.28]); mesh(new THREE.ConeGeometry(0.05, 0.04, 4), RM.mhorn, tip, [0, -0.03, 0], [1, 1, 0.28], [Math.PI, 0, 0]);
+    for (const s of [1, -1]) mesh(CONE, RM.mhorn, tip, [0.042 * s, -0.01, 0], [0.012, 0.05, 0.006], [0, 0, 2.3 * s], true); }));
   TAILS.push(part(W.hips, ['dragonborn'], 'always', g => { g.position.set(0, -0.04, -0.075); g.userData.cap = [[0, -0.08, -0.1, 0.1], [0, -0.2, -0.19, 0.09], [0, -0.33, -0.24, 0.07]];
     mesh(taper([[0, 0, 0], [0, -0.08, -0.1], [0, -0.2, -0.19], [0, -0.33, -0.24], [0, -0.42, -0.25]], 0.062, 0.012, 22, 10), M.skin, g);
     for (let i = 0; i < 4; i++) mesh(CONE, M.skin, g, [0, -0.02 - i * 0.09, -0.08 - i * 0.05], [0.012, 0.035, 0.006], [-0.9 - i * 0.2, 0, 0]); }));
@@ -22768,12 +23164,14 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     if (R.tusks) { setFace('jaw', [1.12, 1.05, 1.08]); setFace('ridge', [1.25, 1.9, 1.5], [0, -0.003, 0.006]); setFace('noseTip', [1.4, 1.05, 1.0]); setFace('brows', [1.3, 1.5, 1.2], [0, -0.004, 0.002]); }
     if (R.dragon) { for (const k of ['noseBox', 'noseTip', 'nostril', 'lips', 'ears', 'brows', 'hair']) setFace(k, 0); setFace('ridge', [1.2, 1.5, 1.3]); setFace('eyeI', [0.32, 1.3, 1]); setFace('jaw', [0.92, 0.9, 0.9]); }
     // colour
-    const skin = Lk[1]; M.skin.color.setHex(skin); M.lips.color.setHex(R.dragon ? skin : R.tusks ? 0x5e5a48 : id === 'tiefling' ? new THREE.Color(skin).multiplyScalar(0.62).getHex() : BASE.lips);
+    const skin = Lk[1]; M.skin.color.setHex(skin); M.lips.color.setHex(R.dragon ? skin : R.tusks ? 0x5e5a48 : (id === 'tiefling' || id === 'demon') ? new THREE.Color(skin).multiplyScalar(id === 'demon' ? 0.5 : 0.62).getHex() : BASE.lips);
     if (!R.dragon) M.hair.color.setHex(Lk[2]);
     const wantMap = R.dragon ? TEX.scales : null; if (M.skin.map !== wantMap) { M.skin.map = wantMap; M.skin.needsUpdate = true; }
     RM.belly.color.setHex(new THREE.Color(skin).lerp(new THREE.Color(0xf0e6c8), 0.55).getHex());
-    if (R.solidEyes) { M.eyeW.color.setHex(Lk[3]); M.eyeI.color.setHex(Lk[3]); RM.horn.color.setHex(id === 'tiefling' && RACE.look === 3 ? 0x40302a : 0x2a2026); }
-    else if (R.dragon) { M.eyeW.color.setHex(0xf0c040); M.eyeI.color.setHex(0x120a06); }
+    if (R.solidEyes) { M.eyeW.color.setHex(Lk[3]); M.eyeI.color.setHex(Lk[3]); RM.horn.color.setHex(id === 'tiefling' && RACE.look === 3 ? 0x40302a : 0x2a2026); RM.mhorn.color.setHex(id === 'demon' && RACE.look === 1 ? 0x5a1810 : 0x1a1214);
+      M.eyeW.emissive && M.eyeW.emissive.setHex(id === 'demon' ? Lk[3] : 0); M.eyeI.emissive && M.eyeI.emissive.setHex(id === 'demon' ? Lk[3] : 0); }
+    else if (M.eyeW.emissive) { M.eyeW.emissive.setHex(0); M.eyeI.emissive.setHex(0); }
+    if (R.dragon) { M.eyeW.color.setHex(0xf0c040); M.eyeI.color.setHex(0x120a06); }
     else { M.eyeW.color.setHex(BASE.eyeW); M.eyeI.color.setHex(id === 'woodelf' ? 0x2a4a1a : id === 'highelf' ? 0x2a4a6a : BASE.eyeI); }
     for (const p of PARTS) p.on = p.races.has(id);
     if (RACE.onApply) try { RACE.onApply(id, R); } catch (err) { console.error('appearance', err); }   // appearance.js: hair, beard, eyes, face, marks
@@ -22786,11 +23184,11 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     const fv = face.visible && face.parent && W.head.visible, hv = hair && hair.visible;
     for (const p of PARTS) p.g.visible = !!p.on && (p.rule === 'always' || (p.rule === 'face' ? fv : hv));
     if (DHORN) DHORN.g.scale.setScalar(fv ? 1 : 1.22);
-    if (/hood|cowl/.test(STATE.head || '')) { THORN.g.visible = false; DHORN.g.visible = false; }   // cloth hoods would be pierced from the inside: horns stay tucked under the hood
+    if (/hood|cowl/.test(STATE.head || '')) { THORN.g.visible = false; DHORN.g.visible = false; MHORN.g.visible = false; }   // cloth hoods would be pierced from the inside: horns stay tucked under the hood
    // under a closed helm the horns grow out through it instead of leaving tips poking from the iron
   }
   RACE.apply = applyRace; RACE.DEFS = DEFS;
-  RACE._in = { FACE, setFace: (...a) => setFace(...a), part: (...a) => part(...a), PARTS, syncParts: () => syncParts(), RM, CONE, taper, face, hair, lookOf, EL, ORDER, BASE };
+  RACE._in = { MHORN: () => MHORN, FACE, setFace: (...a) => setFace(...a), part: (...a) => part(...a), PARTS, syncParts: () => syncParts(), RM, CONE, taper, face, hair, lookOf, EL, ORDER, BASE };
 
   // ---------- the IK and the hand-held things follow the hero's size ----------
   { const _ik = ik2; ik2 = function (upper, lower, a, b, target, pole, sign) { const k = upper.userData.rk || 1; return _ik(upper, lower, a * k, b * k, target, pole, sign); }; }
@@ -22804,6 +23202,8 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
           for (const sg of SHIELDS) sg.position.addScaledVector(_v1.set(0, 0.03, 0.065).applyQuaternion(sg.quaternion), h - 1);
         }
         syncParts();
+        // a demon breathes the odd ember, and the coals of its eyes flare when it is hurt
+        if (RACE.id === 'demon' && W.root.visible && !CS.menu && Math.random() < (dt || 0.016) * 0.35) { const hp = W.head.localToWorld(_v2.set(0, 0.035, 0.15)); for (let i = 0; i < 3; i++) K.puff(hp.clone(), { c: i ? 0x6a5a50 : 0xff7a30, s0: i ? 0.05 : 0.025, s1: i ? 0.14 : 0.005, life: i ? 0.9 : 0.5, v: _v3.set(Math.sin(PL.yaw) * 0.35, 0.25 + i * 0.1, Math.cos(PL.yaw) * 0.35).clone(), op: i ? 0.25 : 0.9 }); }
         // tails sway, and lift a little when running
         const t = time || nowS();
         for (const T of TAILS) if (T.g.visible) { const mb = PL.moveBlend || 0, run = PL.speedN || 0; T.g.rotation.y = Math.sin(t * 1.6) * 0.22 * (1 - mb * 0.5) + Math.sin(PL.phase) * 0.12 * mb; T.g.rotation.x = -0.12 * run + Math.sin(t * 2.3) * 0.04; T.g.rotation.z = Math.sin(t * 1.1) * 0.06; }
@@ -22846,14 +23246,15 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
   // what kind of harm is this? (fire, cold, poison, magic): read from what is around the hero at the moment of the blow
   let CTX = null;
   function harmOf(dmg, from) {
-    const c = { fire: false, cold: false, poison: false, magic: false }, px = PL.pos.x, pz = PL.pos.z, here = from ? Math.hypot(from.x - px, from.z - pz) : 9;
+    const c = { fire: false, flame: false, cold: false, poison: false, magic: false }, px = PL.pos.x, pz = PL.pos.z, here = from ? Math.hypot(from.x - px, from.z - pz) : 9;
     try {
       if (typeof RLM !== 'undefined') {
         for (const s of RLM.shots) { const g = s.g.position; if (Math.hypot(g.x - px, g.z - pz) > 1.4) continue; const k = String(s.kind || ''); if (/fire|hell|ember|cinder|flame|meteor/.test(k)) c.fire = c.magic = true; else if (/frost|ice/.test(k)) c.cold = c.magic = true; else if (/venom|poison/.test(k)) c.poison = true; else if (k !== 'arrow' && k !== 'rock') c.magic = true; }
-        for (const z of RLM.hz) { if (Math.hypot(z.x - px, z.z - pz) > z.r + 0.6 || z.area !== AREA.name) continue; const k = String(z.kind || ''); if (/ice|frost/.test(k)) c.cold = true; else c.fire = true; c.magic = true; }
+        for (const z of RLM.hz) { if (Math.hypot(z.x - px, z.z - pz) > z.r + 0.6 || z.area !== AREA.name) continue; const k = String(z.kind || ''); if (/ice|frost/.test(k)) c.cold = true; else c.fire = c.flame = true; c.magic = true; }
         if (RLM.poison > 0 && here < 0.05 && dmg <= 4) c.poison = true;
         else if (here < 0.05 && AREA.name === 'city') c.fire = true;   // the cracks of the Burning Deep
       }
+      if (window.MAYHEM && MAYHEM.fireNear && MAYHEM.fireNear(PL.pos)) c.fire = c.flame = true;   // burning barrels, wagons and stalls
       for (const e of (ENEMIES[AREA && AREA.name] || [])) { if (e.dead || !e.atk || e.atk.type !== 'breath' || !e.g) continue; if (Math.hypot(e.g.position.x - px, e.g.position.z - pz) < 9) c.fire = true; }
     } catch (_) {}
     return c;
@@ -22864,8 +23265,9 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     P.mitigate = function (dmg) {
       const R = D(), c = CTX || {}, el = element();
       if (R.dodge && Math.random() < R.dodge && !(c.poison && dmg <= 4)) { say(RACE.id === 'halfling' ? 'Lucky!' : 'Dodge', '#9ad0ff'); if (typeof sfxWhoosh === 'function') sfxWhoosh(false); return 0; }
+      if (c.flame && R.flameHeal && dmg <= 6) { healPlayer(Math.min(4, dmg)); return 0; }   // demons stand in fire and mend
       let d = dmg;
-      if (c.fire && (R.fireRes || (el && el[0] === 'fire' && RACE.id === 'dragonborn'))) d *= 0.5;
+      if (c.fire && (R.fireRes || (el && el[0] === 'fire' && RACE.id === 'dragonborn'))) d *= 1 - (typeof R.fireRes === 'number' ? R.fireRes : 0.5);
       if (c.cold && el && el[0] === 'cold' && RACE.id === 'dragonborn') d *= 0.5;
       if (c.poison && (R.poisonRes || (el && el[0] === 'poison' && RACE.id === 'dragonborn'))) d *= 0.5;
       if (c.magic && R.magicRes) d *= 1 - R.magicRes;
@@ -22928,24 +23330,39 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     });
     return true;
   }
+  // a demon's Hellfire Ring: a stamp, a ring of flame bursting outward, and fires left burning where it passed
+  function hellfire() {
+    K.skillAnim([K.kp(0.3, [-0.27, 1.12, 0.1], [0.05, 1, 0.2], [[0.27, 1.12, 0.1], [0.2, 0.3, 1]], { lean: -0.12, crouch: 0.0 }), K.kp(0.48, [-0.3, 0.82, 0.24], [0.05, 1, 0.25], [[0.3, 0.82, 0.24], [0.2, 0.3, 1]], { lean: 0.3, crouch: 0.32 }), K.kp(0.8, [-0.3, 0.84, 0.24], [0.05, 1, 0.25], [[0.3, 0.84, 0.24], [0.2, 0.3, 1]], { lean: 0.24, crouch: 0.22 }), { t: 1, p: GUARD }], 0.95, 0.5, () => {
+      const c = PL.pos.clone(); c.y = groundAt(c.x, c.z); const R = 4.6;
+      K.tone(70, 0.8, 'sawtooth', 0.09, 0, 45); K.hiss(1.0, 600, 2400, 0.24, 0.8); K.light(c.clone().setY(c.y + 1.2), 0xff6a20, 9, 14, 0.9); K.shock(c.x, c.z, R, 0xff6a20, 0.5, 1.0); try { shake = Math.max(shake, 0.07); } catch (_) {}
+      K.fx(0.5, (k) => { const rr = 0.6 + k * R; for (let i = 0; i < 10; i++) { const a = Math.random() * Math.PI * 2; K.puff(new V3(c.x + Math.cos(a) * rr, c.y + 0.2, c.z + Math.sin(a) * rr), { c: Math.random() < 0.3 ? 0xffd070 : 0xff5a1a, s0: 0.45, s1: 0.1, life: 0.45, v: new V3(0, 2.4, 0), op: 0.85 }); } });
+      const was = new Set(K.foesNear(c, R).filter(e => !e.dead && e.aggro));   // only those already fighting keep burning: a passer-by caught in it is hit once
+      K.areaHit(c, R, [20, 30], powL(), { heavy: true, kb: 7 });
+      for (const e of was) if (!e.dead) dot(e, 4, 3, 0xff6a30);
+      if (window.MAYHEM && MAYHEM.ignite) for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + Math.random() * 0.4, d = R * (0.7 + Math.random() * 0.25); MAYHEM.ignite(new V3(c.x + Math.cos(a) * d, c.y, c.z + Math.sin(a) * d), { r: 0.7, life: 5 }); }
+    });
+    return true;
+  }
+  const PNAME = { breath: 'Your breath', ember: 'Brimstone Bolt', hellfire: 'Hellfire Ring' }, PCD = { breath: 16, ember: 7, hellfire: 18 };
   addEventListener('keydown', e => {
     if (e.code !== KEY || e.repeat || e.target instanceof HTMLInputElement || (e.target && e.target.tagName === 'TEXTAREA')) return;
     const pw = D().power; if (!pw || RACE.ui.on) return;
     if (busy() || P.UI.stat || P.UI.work || (typeof MAPUI !== 'undefined' && MAPUI.open)) return;
     e.preventDefault();
-    if (RACE.cd > 0) { K.toastOnce(`${pw === 'breath' ? 'Your breath' : 'Brimstone Bolt'} is not ready (${Math.ceil(RACE.cd)}s)`); K.SFX.no(); return; }
-    const ok = pw === 'breath' ? breath() : ember(); if (ok) { RACE.cdMax = RACE.cd = pw === 'breath' ? 16 : 7; CS.combatT = nowS(); }
+    if (RACE.cd > 0) { K.toastOnce(`${PNAME[pw]} is not ready (${Math.ceil(RACE.cd)}s)`); K.SFX.no(); return; }
+    const ok = pw === 'breath' ? breath() : pw === 'hellfire' ? hellfire() : ember(); if (ok) { RACE.cdMax = RACE.cd = PCD[pw]; CS.combatT = nowS(); }
   });
 
   // ---------- the HUD cell for the power, beside the class skills ----------
   const PICON = { breath: '<svg viewBox="0 0 40 40"><path d="M6 24c4-10 12-14 20-12l-4-6 10 7c3 3 3 8-1 11l5 4-9-1c-6 4-15 3-21-3z" fill="#3a2a1a" stroke="#f2d58a" stroke-width="1.5"/><circle cx="25" cy="17" r="1.6" fill="#ffd060"/><path d="M33 23c3 1 5 3 6 6M32 26c2 2 3 4 3 7" stroke="var(--el)" stroke-width="2.2" fill="none" stroke-linecap="round"/></svg>',
-    ember: '<svg viewBox="0 0 40 40"><path d="M20 4c3 7 10 9 10 18a10 10 0 0 1-20 0c0-5 3-7 4-11 2 3 3 4 5 4-1-4-1-7 1-11z" fill="#c8401a" stroke="#ffc060" stroke-width="1.5"/><path d="M20 18c2 4 5 5 5 9a5 5 0 0 1-10 0c0-3 2-4 3-6 1 1 1 2 2 2z" fill="#ffd070"/></svg>' };
+    ember: '<svg viewBox="0 0 40 40"><path d="M20 4c3 7 10 9 10 18a10 10 0 0 1-20 0c0-5 3-7 4-11 2 3 3 4 5 4-1-4-1-7 1-11z" fill="#c8401a" stroke="#ffc060" stroke-width="1.5"/><path d="M20 18c2 4 5 5 5 9a5 5 0 0 1-10 0c0-3 2-4 3-6 1 1 1 2 2 2z" fill="#ffd070"/></svg>',
+    hellfire: '<svg viewBox="0 0 40 40"><circle cx="20" cy="22" r="13" fill="none" stroke="#c8401a" stroke-width="3"/><path d="M8 22c1-5 3-6 4-9 1 3 2 4 4 4M24 17c2 0 3-1 4-4 1 3 3 4 4 9" fill="none" stroke="#ffc060" stroke-width="1.6"/><circle cx="20" cy="22" r="4" fill="#ffd070"/><path d="M12 10c2 2 3 4 3 7M28 10c-2 2-3 4-3 7" stroke="#2a1a1a" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>' };
   let hudLast = '';
   function hudCell() {
     const box = $r('clsSk'); if (!box) return; const pw = D().power, have = $r('raceSk');
     if (!pw) { if (have) have.remove(); return; }
     if (!have || have.dataset.pw !== pw + RACE.look) { if (have) have.remove(); const el = element();
-      box.insertAdjacentHTML('beforeend', `<div class="csk ready" id="raceSk" data-pw="${pw + RACE.look}" title="${pw === 'breath' ? 'Breath Weapon (' + el[2] + ')' : 'Brimstone Bolt'} · Y" style="--el:#${new THREE.Color(el[1]).getHexString()};border-color:#b8742a">${PICON[pw]}<div class="cd"></div><div class="cdn"></div><b>U</b></div>`); hudLast = ''; }
+      box.insertAdjacentHTML('beforeend', `<div class="csk ready" id="raceSk" data-pw="${pw + RACE.look}" title="${pw === 'breath' ? 'Breath Weapon (' + el[2] + ')' : pw === 'hellfire' ? 'Hellfire Ring' : 'Brimstone Bolt'} · Y" style="--el:#${new THREE.Color(el[1]).getHexString()};border-color:#b8742a">${PICON[pw]}<div class="cd"></div><div class="cdn"></div><b>U</b></div>`); hudLast = ''; }
   }
   function hudTick() {
     const c = $r('raceSk'); if (!c) return; const st = Math.ceil(RACE.cd * 4) + '|' + (RACE.cd > 0); if (st === hudLast) return; hudLast = st;
@@ -22965,9 +23382,10 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     halfelf: 'They are a half-elf, with slightly pointed ears. Some folk can\'t quite place them, but most are friendly enough.',
     halforc: 'They are a half-orc: tall, grey-green skin, tusks and a heavy brow. Some townsfolk are nervous around half-orcs and assume they are brutes until shown otherwise.',
     tiefling: 'They are a tiefling: {SKIN} skin, curling horns, a tail and solid {EYE} eyes with no whites. Common folk whisper about devil-blood and make the sign against evil; unless you already like them, you are wary and a little guarded.',
+    demon: 'They are a demon: {SKIN}-skinned, a head taller than anyone in town, with great swept-back horns, claws, fangs, a barbed tail and solid {EYE} eyes that glow. Demons come from the burning rift, the same place the Demon King\'s host pours out of. You are frightened of them and do not trust them; you keep your distance, answer shortly and watch their hands, unless they have truly earned your trust.',
     dragonborn: 'They are a dragonborn: a towering scaled humanoid with a dragon\'s head, {SKIN} scales, and the breath of a dragon. Dragonborn are almost never seen here; folk are awed and a little frightened.',
   };
-  const raceLine = () => (WHO[RACE.id] || '').replace('{SKIN}', lookOf(RACE.id, RACE.look)[0].toLowerCase()).replace('{EYE}', RACE.id === 'tiefling' ? ['golden', 'white', 'amber', 'black'][RACE.look] || 'golden' : '');
+  const raceLine = () => (WHO[RACE.id] || '').replace('{SKIN}', lookOf(RACE.id, RACE.look)[0].toLowerCase()).replace('{EYE}', RACE.id === 'tiefling' ? ['golden', 'white', 'amber', 'black'][RACE.look] || 'golden' : RACE.id === 'demon' ? 'yellow' : '');
   { const _f = window.fetch; window.fetch = function (input, init) {
       try { const u = typeof input === 'string' ? input : input && input.url;
         if (u && /127\.0\.0\.1:8791\/chat$/.test(u) && init && typeof init.body === 'string' && init.body.includes('## The player')) {
@@ -22977,6 +23395,7 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
   // a passing remark now and then (once per person)
   const REMARK = {
     tiefling: [['Keep your tail to yourself, devil-born.', 'Gods preserve us. Horns, in Brackenhold.', 'I\'m watching you, tiefling.'], ['Those eyes... sorry, I didn\'t mean to stare.', 'Don\'t mind the whispers. Most folk mean no harm.']],
+    demon: [['Saints keep us... a demon, walking down the high street!', 'Don\'t look at it. Don\'t look at its eyes.', 'Somebody fetch the watch. Quietly.', 'Back where you crawled out of, hellspawn.', 'Keep your fire off my roof, demon.'], ['They say you turned on the Demon King. I hope that\'s true.', 'You\'ve done right by this town. I still can\'t get used to the horns.']],
     halforc: [['Easy there, big one. No trouble here.', 'Mind the doorframes, half-orc.'], ['Strong arms like yours, the mill could use you.', 'Don\'t let the stares bother you.']],
     dragonborn: [['By all the saints... is that a dragon?', 'Please don\'t breathe on the thatch.'], ['A dragonborn! My gran will never believe me.', 'Welcome, scaled one. Truly.']],
     hilldwarf: [['A dwarf! Does Garrick know there\'s competition in town?'], ['Fine beard, master dwarf.', 'Dwarven ale, have you any?']], mtndwarf: [['Mountain folk, this far down? Must be trouble.'], ['Fine beard, master dwarf.', 'They say your halls go deeper than the sea.']],
@@ -22987,7 +23406,7 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     if (!window.MINDS || !MINDS.M || AREA.name !== 'city' || PL.dead || CS.menu) return; const L = REMARK[RACE.id]; if (!L) return;
     for (const m of MINDS.M) { if (m.gone || m.inside || m.kid || !m.n || !m.n.g || m.n.talking || (m.cd && m.cd.race)) continue; const d = Math.hypot(m.n.g.position.x - PL.pos.x, m.n.g.position.z - PL.pos.z); if (d > 6 || Math.random() > 0.08) continue;
       const nice = (m.tr && m.tr.friendly > 0.55) || (m.op || 0) > 20, pool = nice ? L[1] : L[0]; if (!pool || !pool.length) continue;
-      if (MINDS.bark(m, 'race', pool, nice ? null : 'warn', 1e6)) { if (!nice && RACE.id === 'tiefling') m.n.lookAt = PL.pos; break; } }
+      if (MINDS.bark(m, 'race', pool, nice ? null : 'warn', 1e6)) { if (!nice && (RACE.id === 'tiefling' || RACE.id === 'demon')) m.n.lookAt = PL.pos; break; } }
   }
 
   // ---------- the start screen: choose your people before your calling ----------
@@ -23019,6 +23438,7 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     'Half-Elf': '<path d="M20 6a14 14 0 1 0 0 28V6z" fill="currentColor" opacity=".35"/><circle cx="20" cy="20" r="14" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 10c5 2 7 6 6 12" stroke="currentColor" stroke-width="1.6" fill="none"/>',
     'Half-Orc': '<path d="M8 12c6 4 18 4 24 0v8c0 8-5 13-12 13S8 28 8 20z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 24l-1-6M25 24l1-6" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
     Tiefling: '<path d="M14 30c-6-4-8-12-3-20 1 6 3 8 7 9M26 30c6-4 8-12 3-20-1 6-3 8-7 9" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="20" cy="27" r="3" fill="currentColor"/>',
+    Demon: '<path d="M11 30c-5-6-6-15-2-23 2 7 4 10 8 12M29 30c5-6 6-15 2-23-2 7-4 10-8 12" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M14 30l6 5 6-5" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="16.5" cy="25" r="1.6" fill="currentColor"/><circle cx="23.5" cy="25" r="1.6" fill="currentColor"/>',
     Dragonborn: '<path d="M6 22c3-8 10-12 17-11l-3-5 9 6c4 3 5 8 2 12l4 4-9-2c-6 3-14 2-20-4z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="24" cy="16" r="1.8" fill="currentColor"/>',
   };
   const icon = (R) => `<svg viewBox="0 0 40 40" style="color:${R.color}">${ICON[R.kin] || ICON.Human}</svg>`;
@@ -23029,7 +23449,8 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     const R = DEFS[id], li = RACE.ui.look, Lk = lookOf(id, li), el = R.dragon ? EL[Lk[2]] : null;
     const sw = R.looks.map((l, i) => `<button data-look="${i}" class="${i === li ? 'on' : ''}"><i style="background:${col(l[1])}"></i>${l[0]}${R.dragon ? ` <small>${EL[l[2]][2].toLowerCase()} ${l[3]}</small>` : ''}</button>`).join('');
     const pw = R.power === 'breath' ? `<div class="rcPw">${PICON.breath.replace('var(--el)', col(el[1]))}<div class="rcTr"><b>Breath Weapon · Y</b><p>A ${Lk[3] === 'cone' ? 'cone' : 'long line'} of ${el[2].toLowerCase()} from your jaws. ${el[0] === 'cold' ? 'Chills foes to a crawl.' : el[0] === 'lightning' ? 'Staggers whatever it hits.' : 'Keeps burning for a few seconds.'} Every 16 seconds.</p></div></div>`
-      : R.power === 'ember' ? `<div class="rcPw">${PICON.ember}<div class="rcTr"><b>Brimstone Bolt · Y</b><p>Hurl a mote of hellfire from your off hand that sets its target smouldering. Every 7 seconds, free of mana.</p></div></div>` : '';
+      : R.power === 'ember' ? `<div class="rcPw">${PICON.ember}<div class="rcTr"><b>Brimstone Bolt · Y</b><p>Hurl a mote of hellfire from your off hand that sets its target smouldering. Every 7 seconds, free of mana.</p></div></div>`
+      : R.power === 'hellfire' ? `<div class="rcPw">${PICON.hellfire}<div class="rcTr"><b>Hellfire Ring · Y</b><p>Stamp the ground and a ring of flame bursts out around you, hurling foes back and leaving fires burning where it passed. You can stand in them; they cannot. Every 18 seconds.</p></div></div>` : '';
     const tab = RACE.onDetail ? (RACE.ui.tab || 'people') : 'people';
     rDet.innerHTML = `${RACE.onDetail ? `<div class="rcTabs"><button data-tab="people" class="${tab === 'people' ? 'on' : ''}">People</button><button data-tab="look" class="${tab === 'look' ? 'on' : ''}">Appearance</button></div>` : ''}
       <div class="rcPane" data-pane="people" style="${tab === 'people' ? '' : 'display:none'}">
@@ -23138,7 +23559,7 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
   const BODIES = [['thin', 'Thin'], ['athletic', 'Athletic'], ['muscular', 'Muscular']];
   const SHIRTS = [['tunic', 'Tunic'], ['sleeveless', 'Sleeveless'], ['bare', 'Bare-chested']];
   const MARKS = [['none', 'None'], ['scar', 'Old scar'], ['paint', 'War paint'], ['freckles', 'Freckles'], ['runes', 'Rune marks'], ['brand', 'Brow brand']];
-  const hasHair = id => !DEFS[id].dragon, hasBeard = id => !['highelf', 'woodelf', 'dragonborn'].includes(id), hasHorns = id => id === 'tiefling' || id === 'dragonborn';
+  const hasHair = id => !DEFS[id].dragon, hasBeard = id => !['highelf', 'woodelf', 'dragonborn', 'demon'].includes(id), hasHorns = id => id === 'tiefling' || id === 'dragonborn' || id === 'demon';
 
   // ---------- hair pieces on the hero's head (shown only when the bare head is) ----------
   const band = RM.band;
@@ -23204,7 +23625,7 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     }
     // eyes and horns
     if (A.eye >= 0) { if (R.solidEyes && SOLID[A.eye]) { M.eyeW.color.setHex(SOLID[A.eye][1]); M.eyeI.color.setHex(SOLID[A.eye][1]); } else if (!R.dragon && !R.solidEyes && EYEC[A.eye]) M.eyeI.color.setHex(EYEC[A.eye][1]); }
-    if (hasHorns(id) && A.horn >= 0 && HORNC[A.horn]) (id === 'tiefling' ? RM.horn : RM.dhorn).color.setHex(HORNC[A.horn][1]);
+    if (hasHorns(id) && A.horn >= 0 && HORNC[A.horn]) (id === 'tiefling' ? RM.horn : id === 'demon' ? RM.mhorn : RM.dhorn).color.setHex(HORNC[A.horn][1]);
     else { RM.dhorn.color.setHex(0xddd0b4); }
     // the shape of the face
     if (A.jaw) mulFace('jaw', [1 + 0.07 * A.jaw, 1 + 0.02 * A.jaw, 1 + 0.04 * A.jaw]);
@@ -23224,11 +23645,12 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     Gnome: [['Fiz', 'Nim', 'Bim', 'Tink', 'Zan', 'Wob', 'Quil', 'Ori', 'Pell'], ['ble', 'wick', 'bo', 'nock', 'ix', 'sprock', 'el', 'ina', 'dle']],
     'Half-Orc': [['Gor', 'Uth', 'Mak', 'Dren', 'Kru', 'Ogg', 'Sha', 'Yev', 'Bru'], ['ak', 'ra', 'gash', 'dush', 'ug', 'ka', 'mog', 'tha', 'gar']],
     Tiefling: [['Mal', 'Zer', 'Ash', 'Ny', 'Ra', 'Vex', 'Kal', 'Ori', 'Sei'], ['eth', 'ira', 'ix', 'ael', 'os', 'iel', 'vyn', 'ne', 'ra']],
+    Demon: [['Azh', 'Gor', 'Vash', 'Khar', 'Mor', 'Zul', 'Ruk', 'Thrae', 'Bael'], ['rak', 'goth', 'zar', 'ul', 'eth', 'oroth', 'ax', 'mael', 'ruun']],
     Dragonborn: [['Ar', 'Bal', 'Kri', 'Med', 'Nad', 'Tor', 'Sha', 'Vor', 'Ul'], ['jhan', 'asar', 'v', 'rash', 'ash', 'inn', 'zar', 'thra', 'ix']],
   };
   NAMES['Half-Elf'] = [NAMES.Human[0].concat(NAMES.Elf[0]), NAMES.Human[1].concat(NAMES.Elf[1])];
   const isF = () => app().sex === 'f';
-  const FEMN = { Human: ['a', 'is', 'ane', 'wyn', 'ett', 'elle', 'ya'], Elf: ['wen', 'driel', 'lys', 'viel', 'riel', 'lith'], Dwarf: ['hild', 'ra', 'dis', 'na'], Halfling: ['ie', 'la', 'a', 'belle'], Gnome: ['ina', 'el', 'bell', 'ix'], 'Half-Orc': ['ra', 'ka', 'tha', 'sha'], Tiefling: ['ira', 'iel', 'ne', 'vyn', 'ra'], Dragonborn: ['ash', 'inn', 'thra', 'ix'], 'Half-Elf': ['a', 'wyn', 'lys', 'riel', 'ane'] };
+  const FEMN = { Human: ['a', 'is', 'ane', 'wyn', 'ett', 'elle', 'ya'], Elf: ['wen', 'driel', 'lys', 'viel', 'riel', 'lith'], Dwarf: ['hild', 'ra', 'dis', 'na'], Halfling: ['ie', 'la', 'a', 'belle'], Gnome: ['ina', 'el', 'bell', 'ix'], 'Half-Orc': ['ra', 'ka', 'tha', 'sha'], Tiefling: ['ira', 'iel', 'ne', 'vyn', 'ra'], Demon: ['ith', 'ra', 'ezra', 'ael', 'ysh'], Dragonborn: ['ash', 'inn', 'thra', 'ix'], 'Half-Elf': ['a', 'wyn', 'lys', 'riel', 'ane'] };
   const newName = id => { const N = NAMES[DEFS[id].kin] || NAMES.Human; const n = pick(N[0]) + pick(isF() && FEMN[DEFS[id].kin] || N[1]); return n.charAt(0).toUpperCase() + n.slice(1); };
   RACE.app0 = app; RACE.PAL = { HAIRC, MARKC, HAIRS, BEARDS, MARKS, hasHair, hasBeard };
   RACE.heroName = () => (RACE.app && RACE.app.name || '').trim();
@@ -23671,6 +24093,7 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     highelf: { fw: 0.91, fl: 1.06, cheek: 1.12, cy: 0.004, tilt: 0.28, ear: [0.125, 0.15, -0.05, 0.0085], long: 1, lipK: 0.8 },
     woodelf: { fw: 0.93, fl: 1.04, cheek: 1.18, cy: 0.003, tilt: 0.32, ear: [0.128, 0.143, -0.052, 0.0085], long: 1 },
     halfelf: { fw: 0.96, cheek: 1.05, tilt: 0.12, ear: [0.107, 0.132, -0.032, 0.0072] },
+    demon: { fw: 1.04, fl: 1.04, cheek: 1.28, cy: 0.002, tilt: 0.26, ear: [0.112, 0.14, -0.036, 0.0075], lipK: 0.4, flush: 0, deep: 1, fangs: 1 },
     tiefling: { fw: 0.95, cheek: 1.2, cy: 0.003, tilt: 0.2, ear: [0.11, 0.136, -0.034, 0.007], lipK: 0.45, flush: 0 },
     hilldwarf: { fw: 1.1, fl: 0.95, cheek: 1.12, eye: 0.92, deep: 1 },
     mtndwarf: { fw: 1.13, fl: 0.94, cheek: 1.06, eye: 0.9, deep: 1 },
@@ -23776,6 +24199,8 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
   // tusks and teeth: ivory, meshed on their own
   function tuskSDF(P) { return (x, y, z) => { const ax = Math.abs(x);
     return Math.min(capT(ax, y, z, 0.023, 0.03, 0.104, 0.026, 0.052, 0.1165, 0.0058, 0.0034), capT(ax, y, z, 0.026, 0.052, 0.1165, 0.031, 0.065, 0.111, 0.0034, 0.0008)); }; }
+  // a demon's fangs: two long eye-teeth from under the upper lip, down past the lower one
+  function fangSDF() { return (x, y, z) => capT(Math.abs(x), y, z, 0.0165, 0.054, 0.1105, 0.0175, 0.024, 0.1165, 0.0042, 0.0004); }
   function teethSDF() { return (x, y, z) => { const ax = Math.abs(x); let d = 1;
     for (let i = 0; i < 5; i++) { const tz = 0.165 - i * 0.022, tx = 0.016 + i * 0.0075; d = Math.min(d, capT(ax, y, z, tx, 0.0625, tz, tx + 0.0008, 0.0535 - (i === 0 ? 0.004 : 0), tz + 0.001, 0.0034 + (i === 0 ? 0.0008 : 0), 0.0005)); }
     return d; }; }
@@ -24009,6 +24434,7 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
       mustM = geoMesh(mesher(mustSDF(head), [-0.045, 0.045, 0.03, 0.07, 0.07, 0.13], 0.0016, strandCol, 0.5), BEARD, G);
       browM = geoMesh(mesher(browSDF(head, P.brow, isF()), [-0.065, 0.065, 0.11, 0.145, 0.06, 0.115], 0.0014, strandCol, 0.4), BROW, G, false);
       if (R.tusks) tuskM = geoMesh(mesher(tuskSDF(P), [-0.045, 0.045, 0.02, 0.072, 0.09, 0.126], 0.0011, strandCol, 0.3), IVORY, G);
+      if (R.fangs) tuskM = geoMesh(mesher(fangSDF(), [-0.03, 0.03, 0.016, 0.062, 0.095, 0.128], 0.0009, strandCol, 0.3), IVORY, G);
       if (DWB && DWB.on) buildBraids(head);
     }
     rebuild.ms = performance.now() - t0;
@@ -24061,6 +24487,8 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     if (D.solidEyes) { SCL.color.copy(M.eyeW.color).multiplyScalar(0.85); IRIS.color.copy(M.eyeI.color); }
     else if (R.dragon) { SCL.color.copy(M.eyeW.color).multiplyScalar(0.55); IRIS.color.copy(M.eyeW.color); }
     else { SCL.color.copy(SCL0); IRIS.color.copy(M.eyeI.color); }
+    { const glow = RACE.id === 'demon'; SCL.emissive.set(glow ? 0xffa800 : 0).multiplyScalar(glow ? 0.55 : 0); if (glow) { SCL.color.setHex(0xc89a10); IRIS.color.setHex(0xc89a10); } IRIS.emissive.copy(SCL.emissive); }   // a demon's eyes glow
+    if (_blk) clawsOn(RACE.id === 'demon');
     // hair follows the old cap: hidden under hats and helms, gone when shaved
     buildHair(); HG.visible = !!oldHair && oldHair.visible && oldHair.scale.x > 1e-4 && !!hairM;
     const bOld = FACE.beard[0], mOld = FACE.must[0], bs = sc(bOld), ms = sc(mOld), brs = sc(FACE.brows[0]);
@@ -24146,6 +24574,13 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
       }
     } catch (e) { if (!handsTick._e) { handsTick._e = 1; console.error('hands', e); } }
   }
+  // claws: a dark hooked nail past each fingertip, on the closed and the open hand (built the first time a demon is made)
+  var _blk = new THREE.Color(0), CLAWS = null;
+  function clawsOn(on) { if (!on && !CLAWS) return;
+    if (!CLAWS) { CLAWS = []; const cm = new THREE.MeshStandardMaterial({ color: 0x140c0e, roughness: 0.35 }), cg = new THREE.ConeGeometry(0.0078, 0.042, 6); cg.translate(0, 0.021, 0);
+      const put = (me, f) => { const t = new V(...f.t), q = new V(...f.q), d = t.clone().sub(q).normalize(), c = new THREE.Mesh(cg, cm); c.position.copy(t).addScaledVector(d, (f.r || 0.009) * 0.55); c.quaternion.setFromUnitVectors(new V(0, 1, 0), d); c.castShadow = true; c.raycast = () => {}; me.add(c); CLAWS.push(c); };
+      for (const s of [1, -1]) for (const g of W.fist[s]) { const u = g.userData; if (!u.fistM) continue; for (const f of FIST) put(u.fistM, f); for (const f of OPEN) put(u.openM, f); } }
+    for (const c of CLAWS) c.visible = on; }
   (function hands() { requestAnimationFrame(hands); handsTick(); })();
   HANDS.tick = handsTick;
   // just before the frame is drawn: the closed hand rolls round what it grips until its wrist points up the forearm, and the wrist itself spans the gap
@@ -24208,6 +24643,7 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     withEyes(R, () => {
       if (what === 'teeth') g = mesher(teethSDF(), [-0.06, 0.06, 0.045, 0.068, 0.06, 0.18], 0.0026, strandCol, 0.3);
       else if (what === 'tusks') g = mesher(tuskSDF(K.P), [-0.045, 0.045, 0.02, 0.072, 0.09, 0.126], 0.0024, strandCol, 0.3);
+      else if (what === 'fangs') g = mesher(fangSDF(), [-0.03, 0.03, 0.016, 0.062, 0.095, 0.128], 0.0012, strandCol, 0.3);
       else if (what === 'brows') g = mesher(browSDF(head, K.P.brow), [-0.065, 0.065, 0.11, 0.145, 0.06, 0.115], 0.0028, strandCol, 0.4);
       else if (what === 'must') g = mesher(mustSDF(head), [-0.045, 0.045, 0.03, 0.07, 0.07, 0.13], 0.003, strandCol, 0.5);
       else if (what === 'beard') g = mesher(beardSDF(head), [-0.1, 0.1, -0.035, 0.115, -0.04, 0.13], 0.0055, strandCol, 0.7);
@@ -24342,7 +24778,7 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
 (function () {
   if (typeof PERSONS === 'undefined' || !window.HEROLOOK || !HEROLOOK.npcKit) return;
   const HL = HEROLOOK;
-  const RACEOF = { human: 'human', elf: 'highelf', dwarf: 'hilldwarf', orc: 'halforc', halfling: 'halfling', gnome: 'gnome', dragon: 'dragonborn', halfelf: 'halfelf', tiefling: 'tiefling' };
+  const RACEOF = { human: 'human', elf: 'highelf', dwarf: 'hilldwarf', orc: 'halforc', halfling: 'halfling', gnome: 'gnome', dragon: 'dragonborn', halfelf: 'halfelf', tiefling: 'tiefling', demon: 'demon' };
   const HO = [0, 0.085, 0.005];
   const FL = window.FOLKLOOK = { on: true, done: 0, skipped: 0, kitMs: 0 };
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3();
@@ -24365,6 +24801,7 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
       else if (o.beard) need.push('beard');
       if (o.beard || o.must) need.push('must');
       if (id === 'halforc') need.push('tusks');
+      if (id === 'demon') need.push('fangs');
     } else need.push('teeth');
     return { id, fem, v, need, dragon: R };
   }
@@ -24392,8 +24829,8 @@ Your faith teaches that the dead have earned their rest. Necromancy (raising the
     const H = at(HO[0], HO[1], HO[2]);
     list.push({ geo: K.geo, kind: 's', color: skin, m: H, role: 'sculpt' });
     for (const w of pl.need) { const g = HL.npcPart(K, w); if (!g) continue;
-      const kind = w === 'teeth' || w === 'tusks' ? 'c' : 'c', col = w === 'teeth' || w === 'tusks' ? 0xefe6cc : hairC;
-      list.push({ geo: g, kind, color: col, m: H, role: 'sculpt', noOut: w === 'brows' || w === 'must' || w === 'teeth' || w === 'tusks' }); }
+      const kind = w === 'teeth' || w === 'tusks' || w === 'fangs' ? 'c' : 'c', col = w === 'teeth' || w === 'tusks' || w === 'fangs' ? 0xefe6cc : hairC;
+      list.push({ geo: g, kind, color: col, m: H, role: 'sculpt', noOut: w === 'brows' || w === 'must' || w === 'teeth' || w === 'tusks' || w === 'fangs' }); }
     // eyes in the sculpted sockets: a white, an iris laid on its front, and a pupil (slit for dragonfolk)
     const E = K.E, ER = K.ER;
     for (const s of [1, -1]) {
@@ -34830,7 +35267,7 @@ window.SCULPT = (() => {
   function kill(n, byMe) {
     if (isKid(n)) return; const e = proxy(n); if (e.dead) return; if (n.drvG) jumpDown(n); if (DLG.open && DLG.n === n) closeTalk();
     e.hp = 0; e.dead = true; e.hot = false; e.aggro = false; e.st = 'dead'; e.dt = 0; e.gone = false; e.dpose = null; n.g.rotation.order = 'YXZ'; n.chase = null; n.run = false; drop(e); bars(e, true);
-    const w = witness(n); BODY.push({ e, n, B: carry(n), t: T(), area: AREA.name }); if (byMe && window.PROGX) PROGX.gainXP(6 + lv());
+    const w = witness(n); BODY.push({ e, n, B: carry(n), t: T(), area: AREA.name, wit: w.length > 0 || !byMe }); if (byMe && window.PROGX) PROGX.gainXP(6 + lv());
     if (n.olFight || n.seatW) { if (n.seatW && byMe) carDead(n); if (byMe && !n.outl) { if (w.length) crime('Murder', 150, n); else toast('Nobody saw it.'); alarm(n, true); } if (n.outl === 'hunter') chron('A bounty hunter who came for you did not go home.'); return; }
     if (n.trader && n.c && byMe) carDead(n);
     record(n); if (!byMe) return;
@@ -34864,7 +35301,7 @@ window.SCULPT = (() => {
   // ---------- each frame for those caught up in it ----------
   function push(P, r) { for (const c of (AREA.colliders || [])) { if (c.r && !c.box) { const dx = P.x - c.x, dz = P.z - c.z, d = Math.hypot(dx, dz), q = c.r + r; if (d < q && d > 1e-4) { P.x = c.x + dx / d * q; P.z = c.z + dz / d * q; } } else if (c.box) { const b = c.box, x0 = b[0] - r, x1 = b[1] + r, z0 = b[2] - r, z1 = b[3] + r; if (P.x > x0 && P.x < x1 && P.z > z0 && P.z < z1) { const m = Math.min(P.x - x0, x1 - P.x, P.z - z0, z1 - P.z); if (m === P.x - x0) P.x = x0; else if (m === x1 - P.x) P.x = x1; else if (m === P.z - z0) P.z = z0; else P.z = z1; } } }
     const b = AREA.name !== 'city' && AREA.bounds; if (b) { P.x = cl(P.x, b[0], b[1]); P.z = cl(P.z, b[2], b[3]); } if (AREA.name !== 'city' && AREA.constrain) AREA.constrain(P); }
-  function drive(e, dt, t) { const n = e.n, g = n.g, P = g.position, dx = PL.pos.x - P.x, dz = PL.pos.z - P.z, d = Math.hypot(dx, dz) || 1e-3; let mv = 0, vx = 0, vz = 0, face = Math.atan2(dx, dz); e.t += dt; e.cd -= dt; g.visible = true; if (DLG.n !== n) n.talking = false;
+  function drive(e, dt, t) { if (e.down) return; const n = e.n, g = n.g, P = g.position, dx = PL.pos.x - P.x, dz = PL.pos.z - P.z, d = Math.hypot(dx, dz) || 1e-3; let mv = 0, vx = 0, vz = 0, face = Math.atan2(dx, dz); e.t += dt; e.cd -= dt; g.visible = true; if (DLG.n !== n) n.talking = false;
     if (e.kb) { P.addScaledVector(e.kb, dt); e.kb.multiplyScalar(Math.pow(0.02, dt)); if (e.kb.lengthSq() < 0.01) e.kb = null; }
     if (e.stag > 0) e.stag -= dt;
     else if (e.st === 'flee') { if (e.t > 14 || d > 34) { e.st = 'home'; e.t = 0; n.run = false; e.hot = false; } else { mv = 3.7; const a = Math.atan2(-dx, -dz) + Math.sin(e.t * 1.3 + hash(n.name)) * 0.5; vx = Math.sin(a); vz = Math.cos(a); face = a; } }
@@ -34955,7 +35392,15 @@ window.SCULPT = (() => {
     else if (PL.crouch && n) return { label: n.shop && n.shop.length ? `Rob ${n.name}` : `Pick ${n.name}'s pocket`, sub: 'sneaking', go: () => n.shop && n.shop.length ? openPanel(n.name, 'You keep low', { text: 'Their back is half turned.', opts: [{ t: 'Pick the purse', fn: () => { pocket(n); return null; } }, { t: 'Try the strongbox', fn: () => { strongbox(n); return null; } }, { t: 'Not now.' }] }) : pocket(n) };
     if (PL.crouch || OL.harm) for (const o of here()) if (o.shop && o.shop.length && (o.olDead || (o.ol && o.ol.dead)) && o.olHome && hd(o.olHome, PL.pos) < 2.4 && !boxed(o)) return { label: `Break open ${o.name}'s strongbox`, sub: 'nobody is minding it', go: () => strongbox(o) };
     if (!OL.harm && AREA.name === 'city') for (const c of cars()) if (c.vis && c.olStop && c.olStop.lost && !carRobbed(c) && hd(c.wag[0].W.root.position, PL.pos) < 4) return { label: 'Strip the wagon', sub: 'nobody is driving', go: () => holdUp(c) }; return null; }
-  { const _ua = updateArea; updateArea = function (dt) { const r = _ua.apply(this, arguments); try { if (!DLG.open && !travelling && !busy()) { if (INTERACT) for (const e of ALL) if ((e.st === 'fight' || e.st === 'flee' || e.dead) && promptEl.textContent.includes('Talk to ' + e.n.name)) { INTERACT = null; promptEl.classList.remove('show'); break; } const c = choice(); if (c) { INTERACT = c; promptEl.classList.add('show'); promptEl.innerHTML = `<kbd>E</kbd>${c.label}${c.sub ? `<small>${c.sub}</small>` : ''}`; } } } catch (x) { oops(x); } return r; }; }
+  { const _ua = updateArea; updateArea = function (dt) { const r = _ua.apply(this, arguments); try { if (!DLG.open && !travelling && !busy()) { if (INTERACT) for (const e of ALL) if ((e.st === 'fight' || e.st === 'flee' || e.dead) && promptEl.textContent.includes('Talk to ' + e.n.name)) { INTERACT = null; promptEl.classList.remove('show'); break; } finds(dt); const c = choice(); if (c) { INTERACT = c; promptEl.classList.add('show'); promptEl.innerHTML = `<kbd>E</kbd>${c.label}${c.sub ? `<small>${c.sub}</small>` : ''}`; } } } catch (x) { oops(x); } return r; }; }
+
+  // ---------- a body lying where folk pass is found (a body dragged out of sight may never be) ----------
+  let findT = 0;
+  function finds(dt) { if ((findT -= dt) > 0) return; findT = 1.5;
+    for (const q of BODY) { if (q.wit || q.found || q.area !== AREA.name || !q.n.g.parent) continue; const P = q.n.g.position, by = folk(night() ? 4 : 7, P).find(o => o !== q.n && !o.olFight); if (!by) continue;
+      q.found = 1; const near = hd(P, PL.pos) < 14; toast(`${by.name || 'Someone'} has found ${q.n.name}'s body.`); chron(`${q.n.name} was found dead${near ? ', and a stranger was standing over the body' : ''}.`);
+      if (near) { crime('Murder', 150, q.n); alarm(q.n, true); } } }
+  OL.finds = finds;
 
   // ---------- the law, face to face ----------
   OL.fighting = () => { for (const e of ALL) if (e.st === 'fight' && !e.dead && e.n.g && hd(e.n.g.position, PL.pos) < 14) return true; return false; };
@@ -36723,7 +37168,7 @@ window.SCULPT = (() => {
     // looking; the view drags a little when a bow or staff is on a foe
     frT -= dt; if (frT <= 0) { frT = 0.1; fr = 1; try { if (/ranger|mage|necro|druid/.test(cls()) && CLASSX.aimInfo(45).e) fr = 0.6; } catch (_) {} }
     if (RX || RY) { const k = v => v * (0.35 + 0.65 * Math.abs(v)); cam.yaw -= k(RX) * 3.1 * OPT.sens * fr * dt; cam.pitch = Math.max(-0.15, Math.min(1.2, cam.pitch + k(RY) * 1.9 * OPT.sens * fr * (OPT.inv ? -1 : 1) * dt)); camR = 0; }
-    if (hit(B.R3)) camR = 0.35; if (camR > 0) { camR -= dt; const t = PL.yaw + Math.PI - cam.yaw; cam.yaw += Math.atan2(Math.sin(t), Math.cos(t)) * Math.min(1, dt * 12); cam.pitch += (0.2 - cam.pitch) * Math.min(1, dt * 8); }
+    if (hit(B.R3)) { if (window.MAYHEM && MAYHEM.canShove && MAYHEM.canShove()) MAYHEM.shove(); else camR = 0.35; } if (camR > 0) { camR -= dt; const t = PL.yaw + Math.PI - cam.yaw; cam.yaw += Math.atan2(Math.sin(t), Math.cos(t)) * Math.min(1, dt * 12); cam.pitch += (0.2 - cam.pitch) * Math.min(1, dt * 8); }
     badT -= dt; if (badT <= 0) { badT = 0.5; badges(); }
     if (hit(B.MENU)) { letGo(); return tapKey('Escape'); } if (hit(B.VIEW)) { letGo(); return quick(true); }
     const lb = now[B.LB]; if (lb !== lbDown) { lbDown = lb; document.body.classList.toggle('padLB', lb); if (lb) { hold('Space', false); } }
@@ -37296,6 +37741,7 @@ window.SCULPT = (() => {
       + '<h3>D-PAD AND MENUS</h3>' + G([['Up', 'Map'], ['Right', 'Inventory'], ['Down', 'Letters and jobs'], ['Left', 'Horse: call it, or send it home'], ['☰ Menu', 'Pause and settings'], ['⧉ View', 'Everything else: camp, status, talents, spells, party, rumble, look speed']]) + '<p>In menus, A chooses, B goes back, and the right stick scrolls. If a controller does nothing, unplug it, plug it back in and press a button.</p>',
     cls: () => { const c = cls(); if (!c || !CLASSX.DEFS) return '<p>Choose a class first.</p>'; const D = CLASSX.DEFS[c] || {}; let h = `<h3>${esc((D.name || c).toUpperCase())}</h3>` + `<p>${esc(D.res || 'Power')} pays for your skills and comes back over time. New ones open as you level; the number beside each is the level it needs.</p>` + (D.skills || []).map(s => `<p><kbd>${esc(s.k)}</kbd> <b>${esc(s.name)}</b>${s.lv > 1 ? ` (level ${s.lv})` : ''}: ${esc(s.desc || '')}</p>`).join('');
       if (c === 'necro') h += '<h3>THE DEAD</h3>' + G([['Z', 'Change what you summon'], ['X', 'Call your dead to you'], ['Shift + X', 'Let them all go'], ['T', 'Speak to the greater dead'], ['Y', 'Wyrm: mount or leave'], ['B', 'Book of the Dead']]) + '<p>Riding the wyrm: WASD steer, Space climbs, C or Shift dives, left click breathes, F bites, R sweeps the tail.</p>';
+      if (c === 'hellblade') h += '<h3>FURY</h3>' + G([['Every blow', 'Landing or taking a blow stokes Fury; it cools when the fighting stops'], ['R', 'Heavy blow: with Fury to spare it throws a Hellfire Cleave'], ['1 to 7', 'Your readied brands, rites and movements (Hellbrand, Rift Leap, Chain of the Pit...)'], ['B', 'Ledger of Broken Oaths: brands, rites and movements'], ['P', 'Talents: the Brand, the Leash, the Hunger']]) + '<p>A Demon Hellblade heals in fire, keeps a brand longer and leaves the ground burning where it lands.</p>';
       if (c === 'druid') h += '<h3>BEAST SHAPES</h3>' + G([['Left click, F', 'Bite or claw'], ['R, right click', 'Strong attack'], ['Space', 'Raven and wyrm: fly up'], ['Z', 'Turn back into yourself'], ['X', 'Call your beasts'], ['Shift + X', 'Let them go'], ['B', 'Choose shapes and spells']]);
       return h; },
     horse: () => { const T = cls() === 'necro' ? 'Shift + T' : 'T'; return `<p><b>Leave your horse anywhere.</b> It never gets lost or stolen, and nothing can hurt it. You do not need the stable to get it back.</p>` + G([[T, 'Call your horse, wherever you are outdoors'], [`${T} beside it`, 'Send it home to the stable'], [key('KeyE'), 'Get on, or get down'], [key('ShiftLeft'), 'Gallop while it has wind'], [key('KeyC'), 'Walk or trot'], ['D-pad left', 'Controller: call it, or send it home']])
@@ -39828,12 +40274,12 @@ window.RAGENG = { vec, hull, box, cylinder, ball, capsule, cut, Body, touch, Wor
 
   // ---------- going limp ----------
   const _p = new V(), _q = new Q(), _s = new V(), _o = new V();
-  function start(e) {
+  function start(e, live) {
     if (e.rag || !ok(e)) return; const B = e.B, root = e.g; root.rotation.x = 0; root.rotation.z = 0; root.updateMatrixWorld(true);
     const hipsQ = B.hips.getWorldQuaternion(new Q()); B.hips.getWorldScale(_s); const s = _s.y || 1;
     // the blow that killed them throws them; a fireball or a heavy blow throws harder
     const kb = e.kb && e.kb.lengthSq() > 1e-4 ? e.kb.clone() : new V(Math.random() - 0.5, 0, Math.random() - 0.5), sp = Math.min(6, 1.2 + kb.length() * 0.75); kb.y = 0; kb.normalize();
-    const R = { e, B, t: 0, bodies: {}, joints: [], rest: [], y0: root.position.y, frozen: null, list: parts(B) };
+    const R = { e, B, t: 0, bodies: {}, joints: [], rest: [], y0: root.position.y, frozen: null, list: parts(B), live: !!live, up: null, ft: 0 }; if (live) e.down = R;
     for (const o of [B.hips, B.spine, B.neck, B.ua[1], B.ua[-1], B.fa[1], B.fa[-1], B.th[1], B.th[-1], B.sn[1], B.sn[-1], B.ft[1], B.ft[-1]]) R.rest.push([o, o.position.clone(), o.quaternion.clone()]);
     for (const [part, bone, par, kg, shape, at] of R.list) {
       bone.matrixWorld.decompose(_p, _q, _s); const k = _s.y || s, b = new Body(shape(k), { mass: kg, friction: 0.8, bounce: 0 });
@@ -39855,11 +40301,12 @@ window.RAGENG = { vec, hull, box, cylinder, ball, capsule, cut, Body, touch, Wor
       const P = R.bodies[part]; let wq, wp;
       if (R.frozen) { wq = R.frozen[part].q; wp = R.frozen[part].p; } else { wq = _bq.fromArray(P.b.q); wp = _wp.fromArray(P.b.p).sub(_o.copy(P.o).applyQuaternion(wq)); }
       const parent = bone.parent; parent.updateWorldMatrix(true, false); parent.getWorldQuaternion(_pq);
-      if (!par) { _p.copy(wp); _p.y -= sink; parent.worldToLocal(_p); bone.position.copy(_p); }
-      bone.quaternion.copy(_pq.invert().multiply(wq)); bone.updateMatrixWorld(true);
+      const w = R.up === null ? 1 : 1 - R.up * R.up * (3 - 2 * R.up);   /* getting up: from where the body lay back into the living pose */
+      if (!par) { _p.copy(wp); _p.y -= sink; parent.worldToLocal(_p); if (w >= 1) bone.position.copy(_p); else bone.position.lerp(_p, w); }
+      _pq.invert().multiply(wq); if (w >= 1) bone.quaternion.copy(_pq); else bone.quaternion.slerp(_pq, w); bone.updateMatrixWorld(true);
     }
     // feet and hands go slack
-    for (const s of [1, -1]) { R.B.ft[s].rotation.set(0.6, 0, 0); }
+    if (R.up === null) for (const s of [1, -1]) { R.B.ft[s].rotation.set(0.6, 0, 0); }
   }
   function freeze(R) {
     if (!R || R.frozen) return; const F = {};
@@ -39875,6 +40322,24 @@ window.RAGENG = { vec, hull, box, cylinder, ball, capsule, cut, Body, touch, Wor
     if (R.e.rag === R) R.e.rag = null; const i = RG.live.indexOf(R); if (i >= 0) RG.live.splice(i, 1);
   }
 
+  function drop(R) { if (R.e.rag === R) R.e.rag = null; if (R.e.down === R) R.e.down = null; const i = RG.live.indexOf(R); if (i >= 0) RG.live.splice(i, 1); if (!R.frozen) { for (const [j] of R.joints) { const k = world.joints.indexOf(j); if (k >= 0) world.joints.splice(k, 1); } for (const [part] of R.list) world.remove(R.bodies[part].b); } }
+
+  // ---------- knocked off their feet (alive) ----------
+  // Each body has balance; blows spend it, and it comes back by itself. Spend it all and they go down as a ragdoll, then get up.
+  // Bosses never go down; chiefs and the big ones take a lot more.
+  const BAL = e => e.boss || e.isBoss || (e.K && e.K.boss) || (e.maxHp || 0) >= 600 ? Infinity : e.chief ? 130 : (e.h || 1.7) < 1.45 ? 38 : 55;
+  RG.balance = BAL;
+  RG.knock = function (e, power, dir) {   // power: about a sword cut 10, a heavy blow 30, a fireball 45, a barrel in the face 60
+    try { if (!RG.on || !e || e.dead || e.rag || !ok(e) || e.quad) return false; const max = BAL(e); if (max === Infinity) return false; const t = performance.now() / 1000;
+      e.bal = Math.min(max, (e.bal ?? max) + (t - (e.balT || t)) * 22); e.balT = t; e.bal -= power; if (e.bal > 0) return false;
+      e.bal = max * 0.6; if (dir) e.kb = dir.clone(); e.atk = null; start(e, true); return !!e.rag; } catch (x) { oops(x); return false; } };
+  { const _de = damageEnemy; damageEnemy = function (e, A, p) { const hp0 = e && e.hp, r = _de.apply(this, arguments);
+    try { if (e && !e.dead && !e.rag && hp0 > e.hp) { const heavy = !!(A && A.def && A.def.heavy), dmg = hp0 - e.hp; RG.knock(e, dmg * (heavy ? 1.6 : 0.85) + (A && A.push || 0), e.kb); } } catch (x) { oops(x); } return r; }; }
+  // the downed take no part in the fight until they are up
+  { const _ue = updateEnemies; updateEnemies = function () { let hid = null; for (const k in ENEMIES) { const L = ENEMIES[k]; if (L.some(e => e.down)) { (hid = hid || []).push([k, L]); ENEMIES[k] = L.filter(e => !e.down); } }
+    try { return _ue.apply(this, arguments); } finally { if (hid) for (const [k, L] of hid) { const now = ENEMIES[k]; for (const e of now) if (!L.includes(e)) L.push(e); ENEMIES[k] = L; } } }; }
+  { const _un = updateNPC; updateNPC = function (n) { if (n && n.ol && n.ol.down) return; return _un.apply(this, arguments); }; }
+
   // ---------- hooks ----------
   const _bd = BEAST.death;
   BEAST.death = function (e, dt, t) {
@@ -39889,20 +40354,27 @@ window.RAGENG = { vec, hull, box, cylinder, ball, capsule, cut, Body, touch, Wor
   postCamera = function () {
     _pc.apply(this, arguments);
     const now = performance.now() / 1000, dt = Math.min(0.05, now - last); last = now;
-    if (!RG.live.length && !(window.LOOSE && LOOSE.busy())) return;
+    const wbits = !!(window.WAGON && WAGON.bits && WAGON.bits.some(d => !d.b.gone && !d.b.asleep)); if (!RG.live.length && !wbits && !(window.LOOSE && LOOSE.busy())) return;
     try {
-      for (const R of [...RG.live]) { const e = R.e; if (!e.dead || !e.g.parent || (e.gone && !e.g.visible) || e.rag !== R || (e.folk && e.n && e.n.ol !== e)) release(R);   /* revived, cleared, or a townsperson's place taken by an heir */ }
+      for (const R of [...RG.live]) { const e = R.e; if (R.live && e.dead) { R.live = false; R.up = null; e.down = null; } if (R.live) { if (!e.g.parent || e.rag !== R) { e.down = null; drop(R); } continue; } if (!e.dead || !e.g.parent || (e.gone && !e.g.visible) || e.rag !== R || (e.folk && e.n && e.n.ol !== e)) release(R);   /* revived, cleared, or a townsperson's place taken by an heir */ }
       const moving = RG.live.filter(R => !R.frozen);
-      const other = !!(window.LOOSE && LOOSE.busy());   /* loose props share this world */
+      const other = wbits || !!(window.LOOSE && LOOSE.busy());   /* loose props share this world */
       if ((moving.length || other) && dt > 0) { const n = dt > 1 / 45 ? 2 : 1; for (let i = 0; i < n; i++) { world.step(dt / n); if (window.LOOSE) LOOSE.hits(world.hits); } }
       for (const R of moving) { R.t += dt; const k = Math.max(0.12, 0.8 - R.t); for (const [j, tone] of R.joints) j.tone = tone * k;
-        const calm = R.list.every(([p]) => R.bodies[p].b.asleep || Math.hypot(...R.bodies[p].b.v) < 0.08); if (R.t > 7 || (R.t > 1.2 && calm)) freeze(R); }
+        const calm = R.list.every(([p]) => R.bodies[p].b.asleep || Math.hypot(...R.bodies[p].b.v) < 0.08); if (!R.drag && (R.t > (R.live ? 3.2 : 7) || (R.t > 1.2 && calm))) freeze(R); }
+      for (const R of [...RG.live]) if (R.live && R.frozen) { R.ft += dt; if (R.up === null && R.ft > 0.55) { R.up = 0; R.e.down = null; R.e.stag = 0.9; R.e.atk = null; R.e.kb = null; } else if (R.up !== null && (R.up += dt / 0.65) >= 1) { R.up = 1; pose(R); drop(R); } }
       for (const R of RG.live) pose(R);
       if (!RG.live.some(R => !R.frozen) && !other) wallsOff();
     } catch (x) { oops(x); }
   };
   // a new place: everything still falling here lies still
   if (typeof setArea === 'function') { const _sa = setArea; setArea = function () { for (const R of [...RG.live]) freeze(R); wallsOff(); return _sa.apply(this, arguments); }; }
+  // ---------- dragging the dead: the body goes limp again and is pulled by the shoulders ----------
+  RG.grab = function (e) {
+    try { let R = e && e.rag; if (!R || R.live || !e.dead) return null; if (R.frozen) { pose(R); drop(R); e.kb = null; start(e); R = e.rag; if (!R) return null; for (const [p] of R.list) { const b = R.bodies[p].b; b.v = [0, 0, 0]; b.w = [0, 0, 0]; } }
+      const b = R.bodies.spine.b, at = b.toWorld([0, 0.18, 0]); R.drag = world.link('rope', b, null, at, { to: at, length: 0.25 }); R.t = 0; return R; } catch (x) { oops(x); return null; } };
+  RG.pull = function (R, p) { if (!R || !R.drag) return; R.drag.lb = [p.x, p.y, p.z]; for (const [q] of R.list) R.bodies[q].b.wake(); R.t = 0; wallsNear(p.x, p.z); };
+  RG.letGo = function (R) { if (!R || !R.drag) return; const i = world.joints.indexOf(R.drag); if (i >= 0) world.joints.splice(i, 1); R.drag = null; R.t = 0; };
   RG.world = world; RG.wallsNear = wallsNear;
   RG.stats = () => ({ live: RG.live.length, moving: RG.live.filter(R => !R.frozen).length, bodies: world.bodies.length, walls: WALLS.size });
 })();
@@ -39992,6 +40464,7 @@ window.RAGENG = { vec, hull, box, cylinder, ball, capsule, cut, Body, touch, Wor
       try { if (AREA && AREA.name === 'city' && window.LAW && LAW.crime && seen(p)) { LAW.crime('Vandalism', 10); toast('Someone saw you smash that.'); } } catch (x) { oops(x); }
     }
     if (net) say({ t: 'lx', i: r.id, a: r.area || (AREA && AREA.name) });
+    try { if (window.MAYHEM && MAYHEM.smashed) MAYHEM.smashed(r, p, byMe); } catch (x) { oops(x); }
   }
   function seen(p) { for (const n of (AREA && AREA.npcs) || []) { if (!n.g || !n.g.visible || n.abed || (n.ol && n.ol.dead)) continue; if (hd(n.g.position, p) < 12 && !(window.OUTLAW && OUTLAW.isKid && OUTLAW.isKid(n))) return true; } return false; }
 
@@ -40014,13 +40487,24 @@ window.RAGENG = { vec, hull, box, cylinder, ball, capsule, cut, Body, touch, Wor
     r.body = b; r.area = AREA && AREA.name; LO.live.push(r); r.thrown = v ? { t: 0, hit: new Set() } : null; r.mine = true; show(r, H.p, H.q); RAGDOLL.wallsNear(H.p.x, H.p.z);
     say({ t: 'lp', i: r.id, a: r.area, p: b.p.slice(), q: b.q.slice(), v: b.v.slice() });
   }
-  function throwIt() { const r = LO.held; if (!r) return; const f = fwd(), sp = 11 * Math.min(1, Math.sqrt(22 / r.kg)); letGo(r, new V(f.x * sp + PL.vel.x * 0.5, sp * 0.28 + 1.2, f.z * sp + PL.vel.z * 0.5)); knock(PL.pos, 2); }
+  function tired(cost) { const K = window.CLASSX && CLASSX.K, CS = K && K.CS; if (!CS || typeof CS.res !== 'number') return false; if (CS.res + 0.001 < cost) { toast(`Too tired to throw it (${Math.ceil(cost)} ${(K.DEFS && K.DEFS[CS.cls] && K.DEFS[CS.cls].res || 'stamina').toLowerCase()}).`); return true; } CS.res -= cost; return false; }
+  function throwIt() { const r = LO.held; if (!r) return; if (tired(4 + r.kg * 0.35)) return; const f = fwd(), sp = 11 * Math.min(1, Math.sqrt(22 / r.kg)); letGo(r, new V(f.x * sp + PL.vel.x * 0.5, sp * 0.28 + 1.2, f.z * sp + PL.vel.z * 0.5)); knock(PL.pos, 2); }
   LO.throw = throwIt;
-  { const _st = startAttack; startAttack = function () { if (LO.held) { try { throwIt(); } catch (x) { oops(x); } return; } return _st.apply(this, arguments); }; }
+  const bodyName = e => (e.n && e.n.name) ? `${e.n.name}'s body` : e.name ? `the ${String(e.name).toLowerCase()}'s body` : 'the body';
+  function corpse() { let best = null, bd = 1.6; for (const R of RAGDOLL.live || []) { const e = R.e; if (R.live || !e.dead || e.gone || !R.B) continue; const h = R.B.hips.getWorldPosition(_v); if (Math.abs(h.y - PL.pos.y) > 1.5) continue; const d = hd(h, PL.pos); if (d < bd) { bd = d; best = R; } } return best; }
+  function stopDrag() { if (LO.drag) RAGDOLL.letGo(LO.drag); LO.drag = null; }
+  LO.stopDrag = stopDrag;
+  // what you carry weighs on you: slower, and no running with a barrel or a body
+  { const _up = updatePlayer; updatePlayer = function (dt) { const kg = LO.held ? LO.held.kg : LO.drag ? 55 : 0; if (!kg) return _up.apply(this, arguments);
+    const x0 = PL.pos.x, z0 = PL.pos.z, sl = K.ShiftLeft, sr = K.ShiftRight; K.ShiftLeft = K.ShiftRight = false; let r; try { r = _up.apply(this, arguments); } finally { K.ShiftLeft = sl; K.ShiftRight = sr; }
+    const mul = clamp(1 - kg / 110, 0.5, 0.95); PL.pos.x = x0 + (PL.pos.x - x0) * mul; PL.pos.z = z0 + (PL.pos.z - z0) * mul; return r; }; }
+  { const _st = startAttack; startAttack = function () { if (LO.drag) { stopDrag(); return; } if (LO.held) { try { throwIt(); } catch (x) { oops(x); } return; } return _st.apply(this, arguments); }; }
   const busyMan = () => PL.dead || DLG.open || (window.__cv && __cv.RIDE && __cv.RIDE.on) || (window.MOUNT && MOUNT.riding) || PL.swim || PL.climb;
   { const _ua = updateArea; updateArea = function (dt) { const r = _ua.apply(this, arguments);
     try { if (!LO.on || typeof promptEl === 'undefined') return r;
-      if (LO.held) { if (busyMan()) letGo(LO.held); else { const h = LO.held; INTERACT = { label: `Put the ${h.info[0]} down`, sub: 'attack to throw it', go: () => letGo(h) }; promptEl.classList.add('show'); promptEl.innerHTML = `<kbd>E</kbd>${INTERACT.label}<small>${INTERACT.sub}</small>`; } }
+      if (LO.drag) { const D = LO.drag; if (busyMan() || !D.drag || !D.e.dead || D.e.gone) stopDrag(); else { INTERACT = { label: `Let go of ${bodyName(D.e)}`, go: stopDrag }; promptEl.classList.add('show'); promptEl.innerHTML = `<kbd>E</kbd>${INTERACT.label}<small>attack to let go too</small>`; } }
+      else if (LO.held) { if (busyMan()) letGo(LO.held); else { const h = LO.held; INTERACT = { label: `Put the ${h.info[0]} down`, sub: 'attack to throw it', go: () => letGo(h) }; promptEl.classList.add('show'); promptEl.innerHTML = `<kbd>E</kbd>${INTERACT.label}<small>${INTERACT.sub}</small>`; } }
+      else if (!INTERACT && !busyMan() && !PL.attack && !travelling && corpse()) { const R = corpse(); INTERACT = { label: `Drag ${bodyName(R.e)}`, sub: 'out of sight, before someone finds it', go: () => { const D = RAGDOLL.grab(R.e); if (D) { LO.drag = D; knock(PL.pos, 2); } } }; promptEl.classList.add('show'); promptEl.innerHTML = `<kbd>E</kbd>${INTERACT.label}<small>${INTERACT.sub}</small>`; }
       else if (!INTERACT && !busyMan() && !PL.attack && !travelling) { const t = nearest(); if (t && (t.kg || 0) <= LO.carryMax) { INTERACT = { label: `Pick up the ${t.info[0]}`, go: () => pickUp(t) }; promptEl.classList.add('show'); promptEl.innerHTML = `<kbd>E</kbd>${INTERACT.label}`; } }
     } catch (x) { oops(x); } return r; }; }
 
@@ -40042,7 +40526,7 @@ window.RAGENG = { vec, hull, box, cylinder, ball, capsule, cut, Body, touch, Wor
 
   // ---------- every frame: who is solid, thrown things striking people, the carried thing, the boards ----------
   let scanT = 0, last = T();
-  LO.busy = () => !!LO.held || LO.debris.length > 0 || LO.live.some(r => r.body && !r.body.asleep);
+  LO.busy = () => !!LO.held || !!LO.drag || LO.debris.length > 0 || LO.live.some(r => r.body && !r.body.asleep);
   const _pc = postCamera;
   postCamera = function () {
     _pc.apply(this, arguments);   // (the ragdoll world steps in here, ours included)
@@ -40058,6 +40542,7 @@ window.RAGENG = { vec, hull, box, cylinder, ball, capsule, cut, Body, touch, Wor
         const th = r.thrown; if (th) { th.t += dt; const sp = Math.hypot(...r.body.v); if (th.t > 3 || sp < 3) r.thrown = null; else for (const e of (ENEMIES[AREA.name] || [])) { if (e.dead || th.hit.has(e) || !e.g) continue; const P = e.g.position; if (hd(P, p) > (e.rad || 0.45) + Math.max(r.size.x, r.size.z) * 0.5 || p.y < P.y || p.y > P.y + (e.h || 1.7)) continue;
           th.hit.add(e); const dmg = clamp(Math.round(r.kg * sp * 0.09), 3, 45), dir = new V(r.body.v[0], 0, r.body.v[2]).normalize(); damageEnemy(e, { def: { dmg: [dmg, dmg], heavy: r.kg * sp > 110 }, dmgFixed: dmg }, p.clone()); e.kb = dir.multiplyScalar(Math.min(6, r.kg * sp / 40));
           r.body.v[0] *= -0.25; r.body.v[2] *= -0.25; knock(p, sp); if (r.info[2] && sp > 6) smash(r); break; } }  if (r.thrown && window.WAGON && WAGON.struck(p, Math.max(0.3, Math.max(r.size.x, r.size.z) * 0.5), clamp(Math.round(r.kg * sp * 0.12), 4, 60))) { r.thrown = null; knock(p, sp); if (r.info[2] && sp > 6) smash(r); } }
+      if (LO.drag) { const f = fwd(); RAGDOLL.pull(LO.drag, new V(PL.pos.x - f.x * 0.35, PL.pos.y + 0.75, PL.pos.z - f.z * 0.35)); carryArms(0.5); }
       const h = LO.held; if (h) { h.holdT += dt; const H = holdPose(h); show(h, H.p, H.q); carryArms(Math.min(1, h.holdT * 6)); }
       for (let i = LO.debris.length - 1; i >= 0; i--) { const d = LO.debris[i]; d.t += dt; const b = d.b; d.m.position.set(b.p[0], b.p[1], b.p[2]); d.m.quaternion.set(b.q[0], b.q[1], b.q[2], b.q[3]); if (d.t > 6) { const k = Math.max(0, 1 - (d.t - 6) / 1.5); d.m.scale.y = 0.028 * k; if (k <= 0) { world.remove(b); d.m.removeFromParent(); LO.debris.splice(i, 1); } } }
     } catch (x) { oops(x); }
@@ -40065,7 +40550,7 @@ window.RAGENG = { vec, hull, box, cylinder, ball, capsule, cut, Body, touch, Wor
   // arms out under the load
   function carryArms(k) { const W = window.__dbg && __dbg.W; if (!W || !W.ua || !W.fa) return; for (const s of [1, -1]) { const u = W.ua[s], f = W.fa[s]; if (!u || !f) continue; u.rotation.x += (-1.15 - u.rotation.x) * k; u.rotation.z += (0.22 * s - u.rotation.z) * k; u.rotation.y += (0 - u.rotation.y) * k; f.rotation.x += (-0.45 - f.rotation.x) * k; } }
   // a new place: what you carry is set down first; what lay here stays as it lies
-  { const _sa = setArea; setArea = function () { try { if (LO.held) letGo(LO.held); for (const r of [...LO.live]) sleep(r); for (const d of LO.debris) { world.remove(d.b); d.m.removeFromParent(); } LO.debris.length = 0; } catch (x) { oops(x); } return _sa.apply(this, arguments); }; }
+  { const _sa = setArea; setArea = function () { try { stopDrag(); if (LO.held) letGo(LO.held); for (const r of [...LO.live]) sleep(r); for (const d of LO.debris) { world.remove(d.b); d.m.removeFromParent(); } LO.debris.length = 0; } catch (x) { oops(x); } return _sa.apply(this, arguments); }; }
 
   // ---------- friends ----------
   const CO = window.COOP;
@@ -40083,6 +40568,9 @@ window.RAGENG = { vec, hull, box, cylinder, ball, capsule, cut, Body, touch, Wor
       else show(r, new V(...p), new Q(...q)); };
   }
   LO.stats = () => ({ known: RECS.length, live: LO.live.length, awake: LO.live.filter(r => r.body && !r.body.asleep).length, held: LO.held && LO.held.kind, debris: LO.debris.length, skipped: RECS.filter(r => r.skip).length, sent: LO.sent, got: LO.got });
+  LO.byId = id => { take(); return BYID.get(id); };
+  LO.place = function (r, p, q) { if (!r.size) { const o = outline(r); if (!o) return false; r.size = o.size; r.at = o.mid; r.scale = o.scale; r.kg = clamp(o.size.x * o.size.y * o.size.z * r.info[1], 1.2, 80); if (r.coll === undefined) { r.coll = collOf(r.home.x, r.home.z); r.cr = r.coll ? r.coll.r : 0; } } if (r.body) sleep(r); show(r, p, q); return true; };
+  LO.gone = function (r) { if (r.gone) return; sleep(r); r.gone = true; r.g.visible = false; if (r.coll === undefined) r.coll = collOf(r.home.x, r.home.z); if (r.coll) { r.cr = r.cr || r.coll.r; r.coll.r = 0.0001; } };
   LO.knock = knock; LO.seen = seen; LO.recs = RECS; LO.pickUp = pickUp; LO.nearest = nearest; LO.smash = smash;
 })();
 
@@ -40121,7 +40609,8 @@ window.RAGENG = { vec, hull, box, cylinder, ball, capsule, cut, Body, touch, Wor
         broke: () => CARAVAN.wreck(c, w), witness: true, id: 'car:' + c.id + ':' + i })); }
     if (window.WSIGNS && WSIGNS.carts) for (const c of WSIGNS.carts) if (c.g && !c.gone && !WG.list.some(r => r.root === c.g)) { const g = c.g;
       WG.add(g, { hp: 70, name: 'wagon', can: () => c.g === g && !c.gone && g.visible, broke: () => { g.visible = false; c.gone = 1; c.smashed = 1; try { const A = AREA; if (A && c.spot) { const i = A.spots.indexOf(c.spot); if (i >= 0) A.spots.splice(i, 1); } } catch (x) {} } }); }
-    for (let i = WG.list.length - 1; i >= 0; i--) { const r = WG.list[i]; if (!r.car && (!r.root.parent || r.dead)) WG.list.splice(i, 1); }
+    for (const r of WG.list) if (r.dead && r.mendT && T() - r.deadAt > r.mendT && Math.hypot(camera.position.x - r.root.position.x, camera.position.z - r.root.position.z) > 80) { r.dead = false; r.hp = r.max; r.warned = false; r.root.visible = true; try { if (r.mended) r.mended(); } catch (x) { oops(x); } }
+    for (let i = WG.list.length - 1; i >= 0; i--) { const r = WG.list[i]; if (!r.car && (!r.root.parent || (r.dead && !r.mendT))) WG.list.splice(i, 1); }
   }
   const usable = r => r.root.parent && r.root.visible && (!r.can || r.can()) && AREA && AREA.name === 'city';
 
@@ -40149,22 +40638,25 @@ window.RAGENG = { vec, hull, box, cylinder, ball, capsule, cut, Body, touch, Wor
   function smash(r, byMe, net) {
     if (r.dead) return; if (r.car && !(!r.can || r.can())) return; r.dead = true; r.hp = 0;
     const root = r.root; root.updateWorldMatrix(true, true); const ctr = new V(); if (!r.box) r.box = frame(r); if (r.box) r.box.getCenter(ctr).applyMatrix4(root.matrixWorld); else root.getWorldPosition(ctr);
-    const parts = []; root.traverse(o => { if (!o.isMesh || !o.geometry || !o.visible || skip(r, o)) return; if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); const s = new V(), q = new Q(), p = new V(); o.matrixWorld.decompose(p, q, s); const sz = o.geometry.boundingBox.getSize(new V()).multiply(s); const vol = Math.max(0.0005, sz.x * sz.y * sz.z), big = Math.max(sz.x, sz.y, sz.z); if (big < 0.08) return; parts.push({ o, p, q, s, sz, vol, big }); });
+    const parts = []; root.traverse(o => { if (!o.isMesh || !o.geometry || !o.visible || skip(r, o)) return; if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); const s = new V(), q = new Q(), p = new V(); o.matrixWorld.decompose(p, q, s); const sz = o.geometry.boundingBox.getSize(new V()).multiply(s); const vol = Math.max(0.0005, sz.x * sz.y * sz.z), big = Math.max(sz.x, sz.y, sz.z); if (big < 0.08 || (big > 1.2 && o.material && o.material.side === THREE.DoubleSide)) return; parts.push({ o, p, q, s, sz, vol, big }); });
     parts.sort((a, b) => b.big - a.big); const keep = parts.slice(0, 30);
     for (const P of keep) {
       const o = P.o, m = new THREE.Mesh(o.geometry, o.material); m.scale.copy(P.s); m.castShadow = true; m.receiveShadow = true; scene.add(m);
       const mid = o.geometry.boundingBox.getCenter(new V()).multiply(P.s), off = mid.clone().applyQuaternion(P.q), c = P.p.clone().add(off);
       const S = P.sz, b = new Body(box(Math.max(0.04, S.x * 0.92), Math.max(0.04, S.y * 0.92), Math.max(0.04, S.z * 0.92)), { mass: Math.min(60, Math.max(1, P.vol * 420)), friction: 0.75, bounce: 0.08 });
-      b.q = P.q.toArray(); b.rot(); b.p = c.toArray(); const d = c.clone().sub(ctr); d.y = Math.max(0.3, d.y + 0.6); d.normalize(); const k = 2.5 + Math.random() * 3; b.v = [d.x * k, d.y * k + 1.5, d.z * k]; b.w = [Math.random() * 6 - 3, Math.random() * 6 - 3, Math.random() * 6 - 3]; b.spinDrag = 0.5; b.sync(); world.add(b);
+      b.q = P.q.toArray(); b.rot(); b.p = c.toArray(); const d = c.clone().sub(ctr); d.y = Math.max(0.3, d.y + 0.6); d.normalize(); const k = 2.5 + Math.random() * 3; b.v = [d.x * k, d.y * k + 1.5, d.z * k]; b.w = [Math.random() * 6 - 3, Math.random() * 6 - 3, Math.random() * 6 - 3]; b.spinDrag = 0.5; b.wreck = r; b.sync(); world.add(b);
       WG.bits.push({ m, b, mid, t: 0, y0: 0 });
     }
     RAGDOLL.wallsNear(ctr.x, ctr.z); try { for (let i = 0; i < 3; i++) spawnDust(ctr.clone().add(new V((Math.random() - 0.5) * 2, 0.5, (Math.random() - 0.5) * 2)), 6); } catch (x) {}
     if (window.LOOSE && LOOSE.knock) LOOSE.knock(ctr, 12, true);
     try { r.broke ? r.broke() : (root.visible = false); } catch (x) { oops(x); } WG.wrecked++;
-    if (byMe) { toast(`The ${r.name} bursts apart.`); try { if (window.LAW && LAW.crime && (r.witness || (window.LOOSE && LOOSE.seen && LOOSE.seen(ctr)))) { LAW.crime('Wrecking a wagon', 40); if (r.witness) toast('The carter saw who did it.'); } } catch (x) { oops(x); } }
+    r.deadAt = T();
+    if (byMe) { toast(`The ${r.name} bursts apart.`); try { if (window.LAW && LAW.crime && (r.witness || (window.LOOSE && LOOSE.seen && LOOSE.seen(ctr)))) { LAW.crime(r.crime || 'Wrecking a wagon', r.fine || 40); if (r.witness) toast('The carter saw who did it.'); } } catch (x) { oops(x); } }
     if (net && r.id) say({ t: 'wx', i: r.id });
   }
+  { const f0 = world.filter; world.filter = (a, b) => (a.wreck && a.wreck === b.wreck) ? false : f0 ? f0(a, b) : true; }
   WG.smash = smash;
+  WG.burn = function (p, rad, dmg) { try { gather(); const out = []; for (const r of WG.list) { if (r.dead || !usable(r)) continue; if (inside(r, p, rad)) { hurt(r, dmg, p.clone().setY(p.y + 0.8)); out.push(r); } } return out; } catch (x) { oops(x); return []; } };
   WG.mended = c => { for (const r of WG.list) if (r.car === c) { r.dead = false; r.hp = r.max; r.warned = false; } };
 
   // ---------- the pieces follow their bodies; after a while they settle into the ground and are gone ----------
@@ -40173,7 +40665,7 @@ window.RAGENG = { vec, hull, box, cylinder, ball, capsule, cut, Body, touch, Wor
   postCamera = function () {
     _pc.apply(this, arguments);
     try { if (!WG.bits.length) return; const dt = Math.min(0.05, T() - (WG.lt || T())); WG.lt = T();
-      for (let i = WG.bits.length - 1; i >= 0; i--) { const d = WG.bits[i], b = d.b; d.t += dt; const q = _q.set(b.q[0], b.q[1], b.q[2], b.q[3]); _v.copy(d.mid).applyQuaternion(q); d.m.quaternion.copy(q);
+      for (let i = WG.bits.length - 1; i >= 0; i--) { const d = WG.bits[i], b = d.b; d.t += dt; if (b.asleep && !b.gone && d.t < LINGER && (d.chk = (d.chk || 0) + 1) % 20 === 0) { const sz = b.shape.size || [0.5, 0.5, 0.5], lo = b.p[1] - Math.max(sz[0], sz[1], sz[2]) / 2; if (lo - groundAt(b.p[0], b.p[2]) > 0.35 && (d.wk = (d.wk || 0) + 1) <= 3) { b.wake(); b.v[1] -= 0.5; }   /* at most a few nudges: one resting on a fence or a crate may stay */ } const q = _q.set(b.q[0], b.q[1], b.q[2], b.q[3]); _v.copy(d.mid).applyQuaternion(q); d.m.quaternion.copy(q);
         let sink = 0; if (d.t > LINGER) { if (!b.gone && b.asleep) world.remove(b); sink = Math.min(1, (d.t - LINGER) / SINK) * 0.6; } d.m.position.set(b.p[0] - _v.x, b.p[1] - _v.y - sink, b.p[2] - _v.z);
         if (d.t > LINGER + SINK) { if (!b.gone) world.remove(b); d.m.removeFromParent(); WG.bits.splice(i, 1); } }
     } catch (x) { oops(x); }
@@ -40188,6 +40680,166 @@ window.RAGENG = { vec, hull, box, cylinder, ball, capsule, cut, Body, touch, Wor
   if (CO && CO.ext && CO.allow) { CO.allow('wx'); CO.ext.wx = (pl, m) => { try { gather(); const r = WG.list.find(q => q.id && q.id === String(m.i || '').slice(0, 60)); if (r && !r.dead && usable(r)) smash(r, false, false); } catch (x) { oops(x); } }; }
   setInterval(() => { try { gather(); } catch (x) { oops(x); } }, 2000);
   WG.stats = () => ({ known: WG.list.length, dead: WG.list.filter(r => r.dead).length, bits: WG.bits.length, wrecked: WG.wrecked });
+})();
+
+// ================= MAYHEM: shoving, falling, oil and fire, swinging signs, lanterns, stalls, kicked doors, and a world that remembers =================
+// * Shove (middle mouse; controller: right-stick click with someone or something in front): pushes people and things away.
+//   Folk count it as assault. Off-balance foes go down (ragdoll.js knockdowns). Facing a door, you kick it open.
+// * Falls: dropping more than about two and a half metres hurts; a hard blow while riding throws you from the saddle.
+// * Oil barrels (darker casks) burst into flame when smashed, struck hard or caught by fire. Fire burns people, crates, wagons and stalls,
+//   and spreads to what burns (a dozen fires at most).
+// * Hanging shop signs swing when struck, shoved or blasted. Street lanterns can be smashed (dark until mended).
+// * Market stalls can be wrecked like wagons; they and the lanterns are mended after some minutes, out of sight.
+// * Saved: where loose things were left and which were smashed (MINDS save), put back on load.
+// Handle: window.MAYHEM { on, fires, shove(), canShove(), ignite(p, o), smashed(r, p), stats() }
+(function () {
+  if (!window.LOOSE || !window.RAGDOLL || !window.WAGON) return;
+  const V = THREE.Vector3, T = () => performance.now() / 1000, hd = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+  const MH = window.MAYHEM = { on: true, fires: [], err: null, oil: 0, lamps: 0, fell: 0, thrown: 0 };
+  const oops = e => { if (!MH.err) { MH.err = e; console.error('mayhem', e); } };
+  const KX = () => window.CLASSX && CLASSX.K, fwd = () => new V(Math.sin(PL.yaw), 0, Math.cos(PL.yaw));
+  const res = () => { const K = KX(); return K && K.CS && typeof K.CS.res === 'number' ? K.CS : null; };
+
+  // ================= SHOVE =================
+  let shoveCd = 0, shoveT = 0;
+  function targets() {
+    const f = fwd(), out = [];
+    for (const e of (ENEMIES[AREA.name] || [])) { if (e.dead || !e.g || !e.g.visible) continue; const P = e.g.position, dx = P.x - PL.pos.x, dz = P.z - PL.pos.z, d = Math.hypot(dx, dz) || 1e-3; if (d < 1.9 && (dx * f.x + dz * f.z) / d > 0.45) out.push(['e', e]); }
+    for (const r of LOOSE.live) { if (!r.body || r.gone || LOOSE.held === r) continue; const p = r.body.p, dx = p[0] - PL.pos.x, dz = p[2] - PL.pos.z, d = Math.hypot(dx, dz) || 1e-3; if (d < 1.6 && (dx * f.x + dz * f.z) / d > 0.4) out.push(['p', r]); }
+    return out;
+  }
+  const doorAhead = () => typeof INTERACT !== 'undefined' && INTERACT && /door|enter|go in|inside|step in/i.test(String(INTERACT.label || ''));
+  MH.canShove = () => !PL.dead && (targets().length > 0 || doorAhead());
+  MH.shove = function () {
+    try { if (!MH.on || shoveCd > 0 || PL.dead || DLG.open || (window.MOUNT && MOUNT.riding) || LOOSE.held || LOOSE.drag) return; const C = res();
+      if (C && C.res < 8) { toast('Too tired to shove.'); return; } if (C) C.res -= 8; shoveCd = 0.75; shoveT = 0.32; const f = fwd();
+      if (doorAhead()) { LOOSE.knock(PL.pos, 12, true); try { shake = Math.max(shake, 0.05); } catch (x) {} INTERACT.go(); return; }   // a boot to the door
+      let any = false;
+      for (const [k, x] of targets()) { any = true;
+        if (k === 'e') { const P = x.g.position; damageEnemy(x, { def: { dmg: [1, 1], heavy: false }, dmgFixed: 1, push: 32 }, new V(P.x, P.y + 1.1, P.z)); if (!x.rag && !x.dead) x.kb = f.clone().multiplyScalar(4.2); }
+        else { const b = x.body, k2 = 5 / Math.sqrt(Math.max(1, x.kg / 8)); b.wake(); b.v[0] += f.x * k2; b.v[1] += 1; b.v[2] += f.z * k2; x.mine = true; RAGDOLL.wallsNear(b.p[0], b.p[2]); } }
+      const tip = new V(PL.pos.x + f.x * 1.1, PL.pos.y + 1.2, PL.pos.z + f.z * 1.1); swingAt(tip, 1.4, 2.5); WAGON.struck(tip, 0.4, 4);
+      LOOSE.knock(PL.pos, any ? 7 : 3);
+    } catch (x) { oops(x); }
+  };
+  addEventListener('pointerdown', e => { if (e.button !== 1) return; if (e.target && e.target.closest && e.target.closest('input,textarea,button,#inv,.panel')) return; e.preventDefault(); MH.shove(); }, true);
+  addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); }, true);
+
+  // ================= FALLS AND THROWN RIDERS =================
+  let lastGY = null, lastX = 0, lastZ = 0, fall = null;
+  function falling(dt) {
+    const gy = groundAt(PL.pos.x, PL.pos.z), moved = Math.hypot(PL.pos.x - lastX, PL.pos.z - lastZ); lastX = PL.pos.x; lastZ = PL.pos.z;
+    if (lastGY !== null && !fall && moved < 1.5 && !travelling && !(window.MOUNT && MOUNT.riding) && !PL.dead && !(window.__cv && __cv.RIDE && __cv.RIDE.on)) { const h = lastGY - gy; if (h > 2.4) { fall = { h, t: 0, dmg: h > 3.2 ? Math.round((h - 3.2) * 11 + 5) : 0 }; } }
+    lastGY = gy;
+    if (!fall) return; fall.t += dt; const off = fall.h - 4.9 * fall.t * fall.t * 1.4;
+    if (off > 0) { try { W.root.position.y += off; } catch (x) {} return; }
+    try { PL.land = 1; shake = Math.max(shake, 0.04 + fall.h * 0.012); if (typeof sfxLand === 'function') sfxLand(); } catch (x) {}
+    if (fall.dmg > 0) { MH.fell++; hurtPlayer(fall.dmg, new V(PL.pos.x + Math.sin(PL.yaw) * 0.01, 0, PL.pos.z + Math.cos(PL.yaw) * 0.01)); toast(fall.h > 6 ? 'A long fall. Something cracked.' : 'You land hard.'); }
+    fall = null;
+  }
+  // thrown from the saddle (mounts.js decides when): a short drop and a hard landing instead of stepping down
+  { const _hp = hurtPlayer; hurtPlayer = function (dmg, from) { const rode = !!(window.MOUNT && MOUNT.riding), r = _hp.apply(this, arguments);
+    try { if (rode && !MOUNT.riding && !PL.dead) { MH.thrown++; const a = new V(PL.pos.x - from.x, 0, PL.pos.z - from.z); if (a.lengthSq() > 1e-4) PL.vel.addScaledVector(a.normalize(), 3.5); fall = { h: 1.7, t: 0, dmg: 6 }; } } catch (x) { oops(x); }
+    return r; }; }
+
+  // ================= OIL AND FIRE =================
+  const OILC = new THREE.Color(0x4a3a30);
+  function markOil() { for (const r of LOOSE.recs) { if (r.oilSeen || r.kind !== 'cask' || !r.id || !r.g.children.length) continue; r.oilSeen = true; let h = 0; for (const c of r.id) h = (h * 31 + c.charCodeAt(0)) | 0; if (Math.abs(h) % 5) continue;
+    r.oil = true; r.info = ['oil barrel', 100, 1, 1]; r.hp = 1; MH.oil++; r.g.traverse(o => { if (o.isMesh && o.material && !Array.isArray(o.material)) { o.material = o.material.clone(); if (o.material.color) o.material.color.multiply(OILC).multiplyScalar(1.6); } }); } }
+  const FIRE_MAT = new THREE.MeshBasicMaterial({ color: 0xff8a30 }), CONE = new THREE.ConeGeometry(0.25, 1, 8);
+  function flameAt(p, r) { const g = new THREE.Group(); g.position.copy(p); const n = r > 1.5 ? 4 : r > 0.9 ? 3 : 1; for (let i = 0; i < n; i++) { const a = i / n * 6.28 + Math.random(), d = n > 1 ? r * 0.45 : 0, s = r * (0.7 + Math.random() * 0.5); const m = new THREE.Mesh(CONE, FIRE_MAT); m.scale.set(s * 2.2, s * 1.6, s * 2.2); m.position.set(Math.cos(a) * d, s * 0.8, Math.sin(a) * d); g.add(m); }
+    scene.add(g); try { if (window.FLAMES3D && FLAMES3D.fix) FLAMES3D.fix(g); } catch (x) {} return g; }
+  MH.fireNear = (p, pad = 0.4) => MH.fires.some(f => hd(p, f.p) < f.r + pad);
+  MH.ignite = function (p, o = {}) {
+    if (MH.fires.length >= 12) { const old = MH.fires.reduce((a, b) => (a.life - a.t < b.life - b.t ? a : b)); old.t = old.life; }
+    const f = { p: p.clone(), r: o.r || 1.2, t: 0, life: o.life || 10, tick: 0, g: null, src: o.src || null }; f.p.y = groundAt(p.x, p.z) + 0.02; f.g = flameAt(f.p, f.r); MH.fires.push(f);
+    const K = KX(); try { if (K) { K.light(f.p.clone().setY(f.p.y + 1), 0xff8a40, 4 + f.r * 2, 6 + f.r * 4, 1.2); } } catch (x) {} return f;
+  };
+  function boom(p) {
+    const K = KX(); MH.boomN = (MH.boomN || 0) + 1;
+    try { if (K) { K.SFX.boom(p, true); K.light(p.clone().setY(p.y + 1.2), 0xff8a40, 8, 14, 0.8); K.shock(p.x, p.z, 4, 0xff8030, 0.4); K.burst(p, 0xffb050, 30, 6, { s0: 0.5, life: 0.6 }); K.burst(p, 0xff5a10, 20, 4, { s0: 0.7, life: 0.8, g: -1 }); for (let i = 0; i < 8; i++) K.puff(p.clone().add(K.rnd3(1)), { c: 0x2a2420, s0: 0.6, s1: 1.8, life: 1.8, v: new V(0, 1.4, 0).add(K.rnd3(1)), op: 0.5, normal: true }); } } catch (x) {}
+    try { shake = Math.max(shake, 0.1 * Math.max(0, 1 - hd(p, PL.pos) / 25)); } catch (x) {}
+    try { if (K && K.areaHit) K.areaHit(p, 3.4, [20, 28], 1, { heavy: true, kb: 6 }); else LOOSE.blast(p, 3.4, true); } catch (x) { oops(x); }
+    const d = hd(p, PL.pos); if (d < 3.4 && !PL.dead) { hurtPlayer(Math.round(8 + 20 * (1 - d / 3.4)), p.clone()); const a = new V(PL.pos.x - p.x, 0, PL.pos.z - p.z); if (a.lengthSq() > 1e-4) PL.vel.addScaledVector(a.normalize(), 5); }
+    WAGON.burn(p, 2.5, 40); swingAt(p, 6, 4); lampsAt(p, 3);
+    MH.ignite(p, { r: 2.1, life: 14 });
+  }
+  // something loose broke: an oil barrel goes up
+  MH.smashed = function (r, p) { if (r.oil && !r.boomed) { r.boomed = true; setTimeout(() => boom(p.clone()), 60); } };
+  // a blast lights oil and swings signs
+  { const _bl = LOOSE.blast; LOOSE.blast = function (c, rad, heavy) { _bl.apply(this, arguments); try { if (heavy) for (const r of LOOSE.live) if (r.oil && !r.gone && r.body) { const p = new V(r.body.p[0], r.body.p[1], r.body.p[2]); if (p.distanceTo(c) < rad + 0.5) LOOSE.smash(r); } swingAt(c, rad + 3, heavy ? 3 : 1.5); lampsAt(c, rad * 0.7); } catch (x) { oops(x); } }; }
+  function fires(dt) {
+    for (let i = MH.fires.length - 1; i >= 0; i--) { const f = MH.fires[i]; f.t += dt; const fade = clamp((f.life - f.t) / 2, 0, 1); f.g.scale.setScalar(Math.max(0.01, fade) * Math.min(1, f.t * 3));
+      if (f.t >= f.life) { f.g.removeFromParent(); MH.fires.splice(i, 1); continue; }
+      if ((f.tick -= dt) > 0) continue; f.tick = 0.5; const K = KX();
+      try { if (K && Math.random() < 0.7) K.puff(f.p.clone().add(new V((Math.random() - 0.5) * f.r, 0.8 + f.r * 0.6, (Math.random() - 0.5) * f.r)), { c: 0x2a2420, s0: 0.5, s1: 1.6, life: 2, v: new V(0, 1.2, 0), op: 0.35, normal: true }); if (K && Math.random() < 0.5) K.light(f.p.clone().setY(f.p.y + 1), 0xff8a40, 3 + f.r * 2, 5 + f.r * 4, 1.1); } catch (x) {}
+      // people in the flames
+      for (const e of (ENEMIES[AREA.name] || [])) { if (e.dead || !e.g) continue; if (hd(e.g.position, f.p) < f.r + (e.rad || 0.4)) damageEnemy(e, { def: { dmg: [4, 6], heavy: false }, dmgFixed: 5 }, e.g.position.clone().setY(e.g.position.y + 1)); }
+      if (!PL.dead && hd(PL.pos, f.p) < f.r + 0.3) { const RX = window.RACEX, rd = RX && RX.picked && RX.DEFS && RX.DEFS[RX.id]; if (rd && rd.flameHeal) { if (typeof healPlayer === 'function') healPlayer(3); } else hurtPlayer(4, f.p.clone()); }   // a demon mends in the flames
+      // what burns: oil goes up, wood catches and falls apart, wagons and stalls burn down
+      for (const r of [...LOOSE.live]) { if (r.gone || !r.body || LOOSE.held === r) continue; const p = new V(r.body.p[0], r.body.p[1], r.body.p[2]); if (hd(p, f.p) > f.r + 0.4) continue;
+        if (r.oil) { LOOSE.smash(r); continue; } if (r.kind === 'pumpkin' || r.kind === 'cabbage' || r.kind === 'jug' || r.kind === 'pot') continue; r.burn = (r.burn || 0) + 0.5; if (r.burn >= 2.5) { LOOSE.smash(r); if (Math.random() < 0.6) MH.ignite(p, { r: 0.9, life: 8 }); } }
+      const lit = WAGON.burn(f.p, f.r + 0.5, 8); for (const w of lit) if (!w.onFire) { w.onFire = MH.ignite(w.root.position.clone(), { r: 1.8, life: 24 }); }
+      lampsAt(f.p, f.r * 0.6);
+    }
+  }
+
+  // ================= SIGNS THAT SWING =================
+  const SW = []; const _w = new V();
+  function swingAt(p, rad, power) { for (const s of window.SIGNBOARDS || []) { if (!s.parent) continue; s.getWorldPosition(_w); const d = _w.distanceTo(p); if (d > rad) continue; const u = s.userData; u.w = (u.w || 0) + (Math.random() < 0.5 ? -1 : 1) * power * (1 - d / rad); u.a = u.a || 0; if (!SW.includes(s)) SW.push(s); } }
+  MH.swingAt = swingAt;
+  function signs(dt) { for (let i = SW.length - 1; i >= 0; i--) { const s = SW[i], u = s.userData; u.w += (-28 * u.a - 1.6 * u.w) * dt; u.a = clamp(u.a + u.w * dt, -1.2, 1.2); s.rotation.z = u.a; s.updateMatrixWorld(true); if (Math.abs(u.a) < 0.002 && Math.abs(u.w) < 0.01) { s.rotation.z = 0; u.a = u.w = 0; SW.splice(i, 1); } } }
+
+  // ================= LANTERNS =================
+  const DARK = [];
+  function lampsAt(p, rad) { const L = window.LAMPS && LAMPS.all; if (!L) return; for (const l of L) { if (l.userData.out || l.intensity <= 0) continue; l.getWorldPosition(_w); if (_w.y - groundAt(_w.x, _w.z) > 3.6) continue; if (_w.distanceTo(p) > rad + 0.35) continue; douse(l, _w.clone()); } }
+  const CO = window.COOP; let lampNet = false;
+  if (CO && CO.ext && CO.allow) { CO.allow('ml'); CO.ext.ml = (pl, m) => { try { const p = Array.isArray(m.p) && m.p.length === 3 && m.p.every(Number.isFinite) ? new V(...m.p) : null; if (!p || !(window.LAMPS && LAMPS.all)) return; for (const l of LAMPS.all) { if (l.userData.out) continue; l.getWorldPosition(_w); if (_w.distanceTo(p) < 0.6) { lampNet = true; try { douse(l, _w.clone()); } finally { lampNet = false; } break; } } } catch (x) { oops(x); } }; }
+  function douse(l, at) {
+    l.userData.out = { i: l.intensity, t: T(), hid: [] }; l.intensity = 0; MH.lamps++; DARK.push(l);
+    const par = l.parent; if (par) par.traverse(o => { if (o !== l && o.isMesh && o.visible && (o.userData.fire3d || (o.material && o.material.isMeshBasicMaterial)) && o.getWorldPosition(new V()).distanceTo(at) < 0.5) { o.visible = false; l.userData.out.hid.push(o); } });
+    try { const K = KX(); if (K) K.burst(at, 0xffd080, 14, 3, { s0: 0.25, life: 0.5 }); } catch (x) {} if (LOOSE.knock) LOOSE.knock(at, 9, true);
+    if (lampNet) return;
+    try { if (AREA && AREA.name === 'city' && LOOSE.seen && LOOSE.seen(at) && window.LAW) { LAW.crime('Vandalism', 5); } } catch (x) {}
+    try { if (CO && CO.on) CO.send({ t: 'ml', i: 'lamp', p: [at.x, at.y, at.z].map(v => Math.round(v * 100) / 100) }); } catch (x) {}
+  }
+  function relight() { for (let i = DARK.length - 1; i >= 0; i--) { const l = DARK[i], o = l.userData.out; if (T() - o.t < 600) continue; l.getWorldPosition(_w); if (Math.hypot(camera.position.x - _w.x, camera.position.z - _w.z) < 70) continue; l.intensity = o.i; for (const m of o.hid) m.visible = true; l.userData.out = null; DARK.splice(i, 1); } }
+  // blades: signs swing, lanterns break
+  { const _he = hitEnemies; hitEnemies = function (A) { const out = _he.apply(this, arguments); try { if (A && !A.mayhem) { const tip = BL[BL.length - 1].cur; for (const s of window.SIGNBOARDS || []) { if (!s.parent) continue; s.getWorldPosition(_w); _w.y -= 0.6; if (_w.distanceTo(tip) < 0.6) { A.mayhem = true; swingAt(_w, 0.8, A.def && A.def.heavy ? 5 : 3); LOOSE.knock(_w, 5); break; } }
+    if (!A.mayhem) { const before = MH.lamps; lampsAt(tip, 0.1); if (MH.lamps > before) A.mayhem = true; } } } catch (x) { oops(x); } return out; }; }
+
+  // ================= MARKET STALLS =================
+  let stallN = 0;
+  function stalls() { const L = PROPS.stalls || []; while (stallN < L.length) { const box = L[stallN++], g = box.parent; if (!g || g === CITY || g === scene) continue;
+    WAGON.add(g, { name: 'stall', hp: 60, crime: 'Vandalism', fine: 15, mendT: 600, id: 'stall:' + Math.round(g.position.x) + ',' + Math.round(g.position.z),
+      broke() { g.visible = false; const P = g.getWorldPosition(new V()); this.colls = []; for (const c of (AREA && AREA.colliders) || []) { const cx = c.box ? (c.box[0] + c.box[1]) / 2 : c.x, cz = c.box ? (c.box[2] + c.box[3]) / 2 : c.z; if (Math.hypot(cx - P.x, cz - P.z) < 1.9) { this.colls.push([c, c.box ? c.box.slice() : null, c.r]); if (c.box) c.box = [1e6, 1e6 + 0.1, 1e6, 1e6 + 0.1]; else c.r = 0.0001; } } },
+      mended() { for (const [c, b, r] of this.colls || []) { if (b) c.box = b; else c.r = r; } this.colls = null; } }); } }
+
+  // ================= THE WORLD REMEMBERS =================
+  let pend = null;
+  function snapshot() { const p = {}, x = []; let n = 0; for (const r of LOOSE.recs) { if (!r.id || r.area && r.area !== 'city' && !r.moved && !r.gone) continue; if (r.gone) { if (x.length < 400) x.push(r.id); continue; } if (r.moved && n < 400) { r.g.updateWorldMatrix(true, false); const q = r.g.getWorldQuaternion(new THREE.Quaternion()), c = r.body ? new V(r.body.p[0], r.body.p[1], r.body.p[2]) : null; if (!c) continue; p[r.id] = [c.x, c.y, c.z, q.x, q.y, q.z, q.w].map(v => Math.round(v * 1000) / 1000); n++; } }
+    // still waiting from the last save: keep them
+    if (pend) { for (const k in pend.p) if (!(k in p)) p[k] = pend.p[k]; for (const k of pend.x) if (!x.includes(k) && x.length < 400) x.push(k); } return { p, x }; }
+  function apply() { if (!pend) return; let left = 0;
+    for (const k of [...pend.x]) { const r = LOOSE.byId(k); if (!r || !r.g.children.length) { left++; continue; } LOOSE.gone(r); pend.x.splice(pend.x.indexOf(k), 1); }
+    for (const k in pend.p) { const r = LOOSE.byId(k), a = pend.p[k]; if (!r || !r.g.children.length) { left++; continue; } if (LOOSE.place(r, new V(a[0], a[1], a[2]), new THREE.Quaternion(a[3], a[4], a[5], a[6]))) { r.skip = false; delete pend.p[k]; } else left++; }
+    if (!left) pend = null; }
+  setTimeout(() => { const MI = window.MINDS; if (!MI || !MI.save) return; const _s = MI.save, _l = MI.load;
+    MI.save = function () { const o = _s.apply(this, arguments); try { if (o) o.mess = snapshot(); } catch (x) { oops(x); } return o; };
+    MI.load = function (S) { const r = _l.apply(this, arguments); try { const m = S && S.mess; if (m && typeof m === 'object') pend = { p: Object.assign({}, m.p || {}), x: Array.isArray(m.x) ? m.x.slice(0, 400) : [] }; } catch (x) { oops(x); } return r; }; }, 0);
+  // a body at rest: its pose is what gets saved (loose.js keeps the body asleep but present while near)
+
+  // ================= EVERY FRAME =================
+  let last = T(), slow = 0;
+  const _pc = postCamera;
+  postCamera = function () { _pc.apply(this, arguments);
+    const now = T(), dt = Math.min(0.05, now - last); last = now; if (!MH.on || !AREA) return;
+    try { shoveCd -= dt; if (shoveT > 0) { shoveT -= dt; const k = Math.sin(clamp(1 - shoveT / 0.32, 0, 1) * Math.PI); try { for (const s of [1, -1]) { W.ua[s].rotation.x += (-1.35 - W.ua[s].rotation.x) * k; W.fa[s].rotation.x += (-0.2 - W.fa[s].rotation.x) * k; } } catch (x) {} }
+      falling(dt); if (MH.fires.length) fires(dt); if (SW.length) signs(dt);
+      if ((slow -= dt) <= 0) { slow = 1; markOil(); stalls(); relight(); apply(); }
+    } catch (x) { oops(x); } };
+  { const _sa = setArea; setArea = function () { try { for (const f of MH.fires) f.g.removeFromParent(); MH.fires.length = 0; fall = null; lastGY = null; } catch (x) { oops(x); } return _sa.apply(this, arguments); }; }
+  MH.stats = () => ({ fires: MH.fires.length, oil: MH.oil, lamps: MH.lamps, dark: DARK.length, swinging: SW.length, signs: (window.SIGNBOARDS || []).length, stalls: (PROPS.stalls || []).length, fell: MH.fell, thrown: MH.thrown, pend: pend ? Object.keys(pend.p).length + pend.x.length : 0 });
 })();
 // ================= LOOP =================
 preset('iron'); setEquip('cape', 'on'); townInit(); setArea('city', 'gate');
